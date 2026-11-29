@@ -1,5 +1,5 @@
 -- ================================================
--- EVENT TAB (WINDUI VERSION)
+-- EVENT TAB (WINDUI VERSION) - FINAL
 -- ================================================
 repeat task.wait() until getgenv().Window
 local Window = getgenv().Window
@@ -59,7 +59,7 @@ local wheelSpinThread = nil
 local wheelSpinDelay = eventSettings.wheelSpinDelay or 3
 
 -- ======================================
--- CHRISTMAS UPGRADES (Replaces Halloween)
+-- CHRISTMAS UPGRADES
 -- ======================================
 local CHRISTMAS_UPGRADES = {"Luck", "SecretLuck", "InfinityLuck"}
 local selectedChristmasUpgrades = eventSettings.selectedChristmasUpgrades or {}
@@ -518,39 +518,33 @@ EventTab:Toggle({
 })
 
 -- ======================================
--- UI - EVENT CHEST
+-- UI - CHRISTMAS CHEST
 -- ======================================
-EventTab:Section({ Title = "Event Chest" })
+EventTab:Section({ Title = "Christmas Chest" })
 
-local halloweenChestClaiming = false
-local halloweenChestThread = nil
+local christmasChestClaiming = false
+local christmasChestThread = nil
 
 EventTab:Toggle({
-    Title = "Auto Claim Halloween Chest",
-    Desc = "Claims Halloween Chest when cooldown is ready",
-    Value = eventSettings.autoClaimHalloweenChest or false,
+    Title = "Auto Claim Christmas Chest",
+    Desc = "Claims Peppermint Chest when cooldown is ready",
+    Value = eventSettings.autoClaimChristmasChest or false,
     Callback = function(v)
-        halloweenChestClaiming = v
-        eventSettings.autoClaimHalloweenChest = v
+        christmasChestClaiming = v
+        eventSettings.autoClaimChristmasChest = v
         getgenv().HubSettings.event = eventSettings
         saveHubSettings()
         if v then
-            halloweenChestThread = task.spawn(function()
-                while halloweenChestClaiming do
-                    local data = LocalData:Get()
-                    local cooldowns = data and data.Cooldowns
-                    local cd = cooldowns and cooldowns["Halloween Chest"]
-
-                    if cd and os.time() >= cd then
-                        pcall(function()
-                            Remote:FireServer("ClaimChest", "Halloween Chest")
-                        end)
-                    end
+            christmasChestThread = task.spawn(function()
+                while christmasChestClaiming do
+                    pcall(function()
+                        RE:FireServer("ClaimChest", "Peppermint Chest")
+                    end)
                     task.wait(5)
                 end
             end)
         else
-            if halloweenChestThread then task.cancel(halloweenChestThread) end
+            if christmasChestThread then task.cancel(christmasChestThread) end
         end
     end,
 })
@@ -994,7 +988,6 @@ EventTab:Toggle({
                         local value = type(item) == "table" and item[1] or item
                         local slotIndex = nil
                         
-                        -- Extract slot number from "Item1 | Name"
                         local slotStr = value:match("Item(%d+)")
                         if slotStr then slotIndex = tonumber(slotStr) end
                         
@@ -1082,6 +1075,44 @@ EventTab:Toggle({
             end)
         else
             if eventShopThread then task.cancel(eventShopThread) end
+        end
+    end,
+})
+
+-- ======================================
+-- UI - EVENT REWARD/TRACK
+-- ======================================
+EventTab:Section({ Title = "Event Reward/Track" })
+
+local eventRewardClaiming = false
+local eventRewardThread = nil
+
+EventTab:Toggle({
+    Title = "Auto Claim Event Track",
+    Desc = "Claims all available Event Rewards automatically",
+    Value = eventSettings.autoEventTrack or false,
+    Callback = function(v)
+        eventRewardClaiming = v
+        eventSettings.autoEventTrack = v
+        getgenv().HubSettings.event = eventSettings
+        saveHubSettings()
+        if v then
+            eventRewardThread = task.spawn(function()
+                while eventRewardClaiming do
+                    local data = LocalData:Get()
+                    -- Spam claim for Tiers 1 to 75
+                    for tier = 1, 75 do
+                        if not eventRewardClaiming then break end
+                        pcall(function()
+                            RE:FireServer("ClaimEventReward", "christmas-26", tier)
+                        end)
+                        task.wait(0.1)
+                    end
+                    task.wait(5)
+                end
+            end)
+        else
+            if eventRewardThread then task.cancel(eventRewardThread) end
         end
     end,
 })
@@ -1524,16 +1555,11 @@ task.spawn(function()
         end)
     end
     
-    if eventSettings.autoClaimHalloweenChest then
-        halloweenChestClaiming = true
-        halloweenChestThread = task.spawn(function()
-            while halloweenChestClaiming do
-                local data = LocalData:Get()
-                local cooldowns = data and data.Cooldowns
-                local cd = cooldowns and cooldowns["Halloween Chest"]
-                if cd and os.time() >= cd then
-                    pcall(function() Remote:FireServer("ClaimChest", "Halloween Chest") end)
-                end
+    if eventSettings.autoClaimChristmasChest then
+        christmasChestClaiming = true
+        christmasChestThread = task.spawn(function()
+            while christmasChestClaiming do
+                pcall(function() RE:FireServer("ClaimChest", "Peppermint Chest") end)
                 task.wait(5)
             end
         end)
@@ -1596,6 +1622,22 @@ task.spawn(function()
         end)
     end
     
+    if eventSettings.autoEventTrack then
+        eventRewardClaiming = true
+        eventRewardThread = task.spawn(function()
+            while eventRewardClaiming do
+                for tier = 1, 75 do
+                    if not eventRewardClaiming then break end
+                    pcall(function()
+                        RE:FireServer("ClaimEventReward", "christmas-26", tier)
+                    end)
+                    task.wait(0.1)
+                end
+                task.wait(5)
+            end
+        end)
+    end
+
     if eventSettings.autoBuyDarkShop then
         darkShopBuying = true
         darkShopThread = task.spawn(function()
