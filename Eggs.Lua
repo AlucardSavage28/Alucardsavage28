@@ -200,18 +200,13 @@ local selectedInventoryEgg = eggSettings.inventoryEgg or inventoryEggList[1] or 
 local lastTeleportTime = 0
 local selectedXLEgg = ""
 
--- ======================================
--- DELTA FIX: XL EGGS
--- ======================================
 local function getXLEggs()
     local eggs = {}
     pcall(function()
         local xlEggs = XLEggUtil:GetEggs()
-        if xlEggs and type(xlEggs) == "table" then
+        if xlEggs then
             for _, egg in ipairs(xlEggs) do
-                if type(egg) == "string" then
-                    table.insert(eggs, egg)
-                end
+                table.insert(eggs, egg)
             end
         end
     end)
@@ -484,6 +479,9 @@ local function toggleAutoHatchR()
     VirtualInputManager:SendKeyEvent(false, Enum.KeyCode.R, false, game)
 end
 
+-- ======================================
+-- MULTI EGG DETECTION
+-- ======================================
 local function findMultiEgg()
     for _, obj in ipairs(workspace:GetDescendants()) do
         if obj:IsA("Model") then
