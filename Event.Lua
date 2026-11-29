@@ -59,21 +59,14 @@ local wheelSpinThread = nil
 local wheelSpinDelay = eventSettings.wheelSpinDelay or 3
 
 -- ======================================
--- HALLOWEEN UPGRADES
+-- CHRISTMAS UPGRADES (Replaces Halloween)
 -- ======================================
-local HALLOWEEN_UPGRADES = {
-    "Currency",
-    "Luck",
-    "SecretLuck",
-    "InfinityLuck",
-    "AutoRebirth",
-}
+local CHRISTMAS_UPGRADES = {"Luck", "SecretLuck", "InfinityLuck"}
+local selectedChristmasUpgrades = eventSettings.selectedChristmasUpgrades or {}
+if type(selectedChristmasUpgrades) == "string" then selectedChristmasUpgrades = {selectedChristmasUpgrades} end
+local christmasUpgradeBuying = false
+local christmasUpgradeThread = nil
 
-local selectedUpgrades = eventSettings.selectedUpgrades or {}
-if type(selectedUpgrades) == "string" then selectedUpgrades = {selectedUpgrades} end
-
-local halloweenUpgradeBuying = false
-local halloweenUpgradeThread = nil
 local rebirthShopBuying = false
 local rebirthShopThread = nil
 local eventShopBuying = false
@@ -85,11 +78,8 @@ local halloweenRebirthThread = nil
 local darkShopBuying = false
 local darkShopThread = nil
 local currentDarkShopItems = {
-    "Super Legendary Elixir",
-    "Super XL Elixir",
-    "Super Secret Elixir",
-    "Super Infinity Elixir",
-    "Boost Crystal x20"
+    "Super Legendary Elixir", "Super XL Elixir", "Super Secret Elixir",
+    "Super Infinity Elixir", "Boost Crystal x20"
 }
 local selectedDarkShopItems = eventSettings.selectedDarkShopItems or {}
 if type(selectedDarkShopItems) == "string" then selectedDarkShopItems = {selectedDarkShopItems} end
@@ -129,22 +119,30 @@ local function getShopItems(shopKey)
     return items
 end
 
-local currentRebirthShopItems = getShopItems("hw26rebirth-shop")
+-- CHRISTMAS GIFTSHOP (Replaces Rebirth Shop)
+local currentRebirthShopItems = getShopItems("xmasgift-shop")
+if #currentRebirthShopItems == 0 then
+    currentRebirthShopItems = {
+        "Item1 | Lucky Lvl 7", "Item2 | Speed Lvl 7", "Item3 | Mythic Lvl 7",
+        "Item4 | Infinity Elixir x10", "Item5 | Secret Elixir x10", "Item6 | Ultra Infinity Elixir x10",
+        "Item7 | Green Fragment", "Item8 | Blue Fragment", "Item9 | Purple Fragment",
+        "Item10 | Rainbow Fragment", "Item11 | Shrine Ticket", "Item12 | Boost Crystal x10",
+        "Item13 | Aurora Elixir Lvl 4", "Item14 | Lennylord (XL)"
+    }
+end
 local selectedRebirthItems = eventSettings.selectedRebirthItems or {}
 if type(selectedRebirthItems) == "string" then selectedRebirthItems = {selectedRebirthItems} end
 
--- THANKSGIVING SHOP
-local currentEventShopItems = getShopItems("thanksgiving26-shop")
+-- CANDYCANE SHOP (Replaces Event Shop)
+local currentEventShopItems = getShopItems("xmas26-shop")
 if #currentEventShopItems == 0 then
     currentEventShopItems = {
-        "Item1 | Lucky Infinity", "Item2 | Speed Infinity", "Item3 | Mythic Infinity",
-        "Item4 | Infinity Elixir", "Item5 | Secret Elixir", "Item6 | Ultra Infinity Elixir",
-        "Item7 | Green Fragment", "Item8 | Blue Fragment", "Item9 | Purple Fragment",
-        "Item10 | Rainbow Fragment", "Item11 | Shrine Ticket", "Item12 | Leaf Elixir IV",
-        "Item13 | Lantern Light"
+        "Item1 | Aurora Elixir Lvl 4", "Item2 | Shadow Crystal", "Item3 | Lucky Lvl 7",
+        "Item4 | Speed Lvl 7", "Item5 | Mythic Lvl 7", "Item6 | Infinity Elixir",
+        "Item7 | Secret Elixir", "Item8 | Ultra Infinity Elixir", "Item9 | Green Fragment",
+        "Item10 | Blue Fragment", "Item11 | Boost Crystal", "Item12 | OwO's Gift"
     }
 end
-
 local selectedShopItems = eventSettings.selectedShopItems or {}
 if type(selectedShopItems) == "string" then selectedShopItems = {selectedShopItems} end
 
@@ -558,22 +556,22 @@ EventTab:Toggle({
 })
 
 -- ======================================
--- UI - HALLOWEEN UPGRADES
+-- UI - CHRISTMAS UPGRADES
 -- ======================================
-EventTab:Section({ Title = "Halloween Upgrades" })
+EventTab:Section({ Title = "Christmas Upgrades" })
 
 EventTab:Dropdown({
     Title = "Select Upgrades (Multi-Select)",
-    Values = HALLOWEEN_UPGRADES,
-    Value = selectedUpgrades,
+    Values = CHRISTMAS_UPGRADES,
+    Value = selectedChristmasUpgrades,
     Multi = true,
     Callback = function(v)
         if type(v) == "table" then
-            selectedUpgrades = v
+            selectedChristmasUpgrades = v
         else
-            selectedUpgrades = {v}
+            selectedChristmasUpgrades = {v}
         end
-        eventSettings.selectedUpgrades = selectedUpgrades
+        eventSettings.selectedChristmasUpgrades = selectedChristmasUpgrades
         getgenv().HubSettings.event = eventSettings
         saveHubSettings()
     end,
@@ -581,27 +579,27 @@ EventTab:Dropdown({
 
 EventTab:Toggle({
     Title = "Auto Buy Selected Upgrades",
-    Desc = "Buys the selected Halloween upgrades continuously",
-    Value = eventSettings.autoBuyUpgrades or false,
+    Desc = "Buys the selected Christmas upgrades continuously",
+    Value = eventSettings.autoBuyChristmasUpgrades or false,
     Callback = function(v)
-        halloweenUpgradeBuying = v
-        eventSettings.autoBuyUpgrades = v
+        christmasUpgradeBuying = v
+        eventSettings.autoBuyChristmasUpgrades = v
         getgenv().HubSettings.event = eventSettings
         saveHubSettings()
         if v then
-            halloweenUpgradeThread = task.spawn(function()
-                while halloweenUpgradeBuying do
-                    for _, upgrade in ipairs(selectedUpgrades) do
-                        if not halloweenUpgradeBuying then break end
+            christmasUpgradeThread = task.spawn(function()
+                while christmasUpgradeBuying do
+                    for _, upgrade in ipairs(selectedChristmasUpgrades) do
+                        if not christmasUpgradeBuying then break end
                         local value = type(upgrade) == "table" and upgrade[1] or upgrade
-                        pcall(function() RE:FireServer("BuyHalloween26Upgrade", value) end)
+                        pcall(function() RE:FireServer("BuyChristmas26Upgrade", value) end)
                         task.wait(0.5)
                     end
                     task.wait(5)
                 end
             end)
         else
-            if halloweenUpgradeThread then task.cancel(halloweenUpgradeThread) end
+            if christmasUpgradeThread then task.cancel(christmasUpgradeThread) end
         end
     end,
 })
@@ -938,7 +936,7 @@ EventTab:Toggle({
 })
 
 -- ======================================
--- UI - REBIRTH SHOP (Dynamic)
+-- UI - REBIRTH SHOP (Christmas Giftshop)
 -- ======================================
 EventTab:Section({ Title = "Rebirth Shop" })
 
@@ -963,7 +961,16 @@ EventTab:Button({
     Title = "Re Scan Rebirth Shop",
     Desc = "Refreshes the list of items",
     Callback = function()
-        currentRebirthShopItems = getShopItems("hw26rebirth-shop")
+        currentRebirthShopItems = getShopItems("xmasgift-shop")
+        if #currentRebirthShopItems == 0 then
+            currentRebirthShopItems = {
+                "Item1 | Lucky Lvl 7", "Item2 | Speed Lvl 7", "Item3 | Mythic Lvl 7",
+                "Item4 | Infinity Elixir x10", "Item5 | Secret Elixir x10", "Item6 | Ultra Infinity Elixir x10",
+                "Item7 | Green Fragment", "Item8 | Blue Fragment", "Item9 | Purple Fragment",
+                "Item10 | Rainbow Fragment", "Item11 | Shrine Ticket", "Item12 | Boost Crystal x10",
+                "Item13 | Aurora Elixir Lvl 4", "Item14 | Lennylord (XL)"
+            }
+        end
         for i = #rebirthShopDropdown.Values, 1, -1 do rebirthShopDropdown.Values[i] = nil end
         for _, v in ipairs(currentRebirthShopItems) do table.insert(rebirthShopDropdown.Values, v) end
         pcall(function() rebirthShopDropdown:Select(rebirthShopDropdown.Value) end)
@@ -986,11 +993,13 @@ EventTab:Toggle({
                         if not rebirthShopBuying then break end
                         local value = type(item) == "table" and item[1] or item
                         local slotIndex = nil
-                        for i, name in ipairs(currentRebirthShopItems) do
-                            if name == value then slotIndex = i; break end
-                        end
+                        
+                        -- Extract slot number from "Item1 | Name"
+                        local slotStr = value:match("Item(%d+)")
+                        if slotStr then slotIndex = tonumber(slotStr) end
+                        
                         if slotIndex then
-                            pcall(function() RE:FireServer("BuyShopItem", "hw26rebirth-shop", slotIndex, false) end)
+                            pcall(function() RE:FireServer("BuyShopItem", "xmasgift-shop", slotIndex, false) end)
                             task.wait(0.5)
                         end
                     end
@@ -1004,7 +1013,7 @@ EventTab:Toggle({
 })
 
 -- ======================================
--- UI - EVENT SHOP (THANKSGIVING SHOP)
+-- UI - EVENT SHOP (Candycane Shop)
 -- ======================================
 EventTab:Section({ Title = "Event Shop" })
 
@@ -1029,14 +1038,13 @@ EventTab:Button({
     Title = "Re Scan Event Shop",
     Desc = "Refreshes the list of items",
     Callback = function()
-        currentEventShopItems = getShopItems("thanksgiving26-shop")
+        currentEventShopItems = getShopItems("xmas26-shop")
         if #currentEventShopItems == 0 then
             currentEventShopItems = {
-                "Item1 | Lucky Infinity", "Item2 | Speed Infinity", "Item3 | Mythic Infinity",
-                "Item4 | Infinity Elixir", "Item5 | Secret Elixir", "Item6 | Ultra Infinity Elixir",
-                "Item7 | Green Fragment", "Item8 | Blue Fragment", "Item9 | Purple Fragment",
-                "Item10 | Rainbow Fragment", "Item11 | Shrine Ticket", "Item12 | Leaf Elixir IV",
-                "Item13 | Lantern Light"
+                "Item1 | Aurora Elixir Lvl 4", "Item2 | Shadow Crystal", "Item3 | Lucky Lvl 7",
+                "Item4 | Speed Lvl 7", "Item5 | Mythic Lvl 7", "Item6 | Infinity Elixir",
+                "Item7 | Secret Elixir", "Item8 | Ultra Infinity Elixir", "Item9 | Green Fragment",
+                "Item10 | Blue Fragment", "Item11 | Boost Crystal", "Item12 | OwO's Gift"
             }
         end
         for i = #eventShopDropdown.Values, 1, -1 do eventShopDropdown.Values[i] = nil end
@@ -1061,13 +1069,11 @@ EventTab:Toggle({
                         if not eventShopBuying then break end
                         local value = type(item) == "table" and item[1] or item
                         local slotIndex = nil
-                        
-                        -- Extract slot number from "Item1 | Name"
                         local slotStr = value:match("Item(%d+)")
                         if slotStr then slotIndex = tonumber(slotStr) end
                         
                         if slotIndex then
-                            pcall(function() RE:FireServer("BuyShopItem", "thanksgiving26-shop", slotIndex, false) end)
+                            pcall(function() RE:FireServer("BuyShopItem", "xmas26-shop", slotIndex, false) end)
                             task.wait(0.5)
                         end
                     end
@@ -1533,14 +1539,14 @@ task.spawn(function()
         end)
     end
     
-    if eventSettings.autoBuyUpgrades then
-        halloweenUpgradeBuying = true
-        halloweenUpgradeThread = task.spawn(function()
-            while halloweenUpgradeBuying do
-                for _, upgrade in ipairs(selectedUpgrades) do
-                    if not halloweenUpgradeBuying then break end
+    if eventSettings.autoBuyChristmasUpgrades then
+        christmasUpgradeBuying = true
+        christmasUpgradeThread = task.spawn(function()
+            while christmasUpgradeBuying do
+                for _, upgrade in ipairs(selectedChristmasUpgrades) do
+                    if not christmasUpgradeBuying then break end
                     local value = type(upgrade) == "table" and upgrade[1] or upgrade
-                    pcall(function() RE:FireServer("BuyHalloween26Upgrade", value) end)
+                    pcall(function() RE:FireServer("BuyChristmas26Upgrade", value) end)
                     task.wait(0.5)
                 end
                 task.wait(5)
@@ -1556,11 +1562,11 @@ task.spawn(function()
                     if not rebirthShopBuying then break end
                     local value = type(item) == "table" and item[1] or item
                     local slotIndex = nil
-                    for i, name in ipairs(currentRebirthShopItems) do
-                        if name == value then slotIndex = i; break end
-                    end
+                    local slotStr = value:match("Item(%d+)")
+                    if slotStr then slotIndex = tonumber(slotStr) end
+                    
                     if slotIndex then
-                        pcall(function() RE:FireServer("BuyShopItem", "hw26rebirth-shop", slotIndex, false) end)
+                        pcall(function() RE:FireServer("BuyShopItem", "xmasgift-shop", slotIndex, false) end)
                         task.wait(0.5)
                     end
                 end
@@ -1581,7 +1587,7 @@ task.spawn(function()
                     if slotStr then slotIndex = tonumber(slotStr) end
                     
                     if slotIndex then
-                        pcall(function() RE:FireServer("BuyShopItem", "thanksgiving26-shop", slotIndex, false) end)
+                        pcall(function() RE:FireServer("BuyShopItem", "xmas26-shop", slotIndex, false) end)
                         task.wait(0.5)
                     end
                 end
