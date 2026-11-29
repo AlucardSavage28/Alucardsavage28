@@ -100,7 +100,7 @@ if eggSettings.discoveredEggs then
 end
 
 -- ======================================
--- FUNCTIONS
+-- INVENTORY EGGS LIST
 -- ======================================
 local function getInventoryEggs()
     local eggs = {}
@@ -119,6 +119,9 @@ local function getInventoryEggs()
     return eggs
 end
 
+-- ======================================
+-- AUTO-DISCOVERY FROM workspace.Rendered.Generic
+-- ======================================
 local function isRiftEggName(name)
     return name:lower() == name and name:find("%-egg$") ~= nil
 end
@@ -197,13 +200,18 @@ local selectedInventoryEgg = eggSettings.inventoryEgg or inventoryEggList[1] or 
 local lastTeleportTime = 0
 local selectedXLEgg = ""
 
+-- ======================================
+-- DELTA FIX: XL EGGS
+-- ======================================
 local function getXLEggs()
     local eggs = {}
     pcall(function()
         local xlEggs = XLEggUtil:GetEggs()
-        if xlEggs then
+        if xlEggs and type(xlEggs) == "table" then
             for _, egg in ipairs(xlEggs) do
-                table.insert(eggs, egg)
+                if type(egg) == "string" then
+                    table.insert(eggs, egg)
+                end
             end
         end
     end)
