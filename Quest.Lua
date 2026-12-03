@@ -50,34 +50,19 @@ local GEM_AREA = Vector3.new(2286, 3158, 842)
 local TICKET_AREA = Vector3.new(9888, 20089, 242)
 local SEVENSEAS_SPAWN = Vector3.new(-23663, 7, -80)
 local SELL_AREA = Vector3.new(77, 6, -113)
-local MINIGAME_PARADISE = Vector3.new(9981, 26, 172)
 
 local EGG_LOCATIONS = {
-    ["Common Egg"] = Vector3.new(-80, 7, 5),
-    ["Classic Egg"] = Vector3.new(-90, 13, 30),
-    ["Vine Egg"] = Vector3.new(-61, 13, 11),
-    ["Lava Egg"] = Vector3.new(-69, 14, 19),
-    ["Icy Egg"] = Vector3.new(-55, 14, 0),
-    ["Iceshard Egg"] = Vector3.new(-119, 11, 13),
-    ["Spotted Egg"] = Vector3.new(-11, 10, -69),
-    ["Atlantis Egg"] = Vector3.new(-79, 14, 25),
-    ["Mining Egg"] = Vector3.new(-122, 11, -69),
-    ["Neon Egg"] = Vector3.new(-81, 10, -61),
-    ["Cyber Egg"] = Vector3.new(-92, 10, -67),
-    ["Rainbow Egg"] = Vector3.new(-140, 10, -57),
-    ["Nightmare Egg"] = Vector3.new(-146, 10, -47),
-    ["Infinity Egg"] = Vector3.new(-106, 12, -28),
-    ["Spikey Egg"] = Vector3.new(-128, 10, 9),
-    ["Magma Egg"] = Vector3.new(-137, 11, 3),
-    ["Crystal Egg"] = Vector3.new(-144, 10, -5),
-    ["Lunar Egg"] = Vector3.new(-148, 11, -15),
-    ["Void Egg"] = Vector3.new(-150, 11, -26),
-    ["Hell Egg"] = Vector3.new(-149, 11, -37),
-    ["Secret Egg"] = Vector3.new(-19438, 8, 18839),
-    ["Showman Egg"] = Vector3.new(-130, 10, -60),
-    ["Popcorn Egg"] = Vector3.new(-3601, 162, 882),
-    ["Sweet Egg"] = Vector3.new(-3586, 162, 883),
-    ["Exotic Egg"] = Vector3.new(-3576, 162, 882),
+    ["Common Egg"] = Vector3.new(-80, 7, 5), ["Classic Egg"] = Vector3.new(-90, 13, 30),
+    ["Vine Egg"] = Vector3.new(-61, 13, 11), ["Lava Egg"] = Vector3.new(-69, 14, 19),
+    ["Icy Egg"] = Vector3.new(-55, 14, 0), ["Iceshard Egg"] = Vector3.new(-119, 11, 13),
+    ["Spotted Egg"] = Vector3.new(-11, 10, -69), ["Atlantis Egg"] = Vector3.new(-79, 14, 25),
+    ["Mining Egg"] = Vector3.new(-122, 11, -69), ["Neon Egg"] = Vector3.new(-81, 10, -61),
+    ["Cyber Egg"] = Vector3.new(-92, 10, -67), ["Rainbow Egg"] = Vector3.new(-140, 10, -57),
+    ["Nightmare Egg"] = Vector3.new(-146, 10, -47), ["Infinity Egg"] = Vector3.new(-106, 12, -28),
+    ["Spikey Egg"] = Vector3.new(-128, 10, 9), ["Magma Egg"] = Vector3.new(-137, 11, 3),
+    ["Crystal Egg"] = Vector3.new(-144, 10, -5), ["Lunar Egg"] = Vector3.new(-148, 11, -15),
+    ["Void Egg"] = Vector3.new(-150, 11, -26), ["Hell Egg"] = Vector3.new(-149, 11, -37),
+    ["Secret Egg"] = Vector3.new(-19438, 8, 18839), ["Showman Egg"] = Vector3.new(-130, 10, -60),
 }
 
 local originalRadius = constants.DefaultPickupRadius
@@ -102,10 +87,10 @@ local globalClaimThread = nil
 local HATCH_AMOUNT = questSettings.hatchAmount or 12
 local COIN_CAP = 5000000000000
 local skippedQuests = {}
-
--- Incentive claimer
 local incentiveClaimRunning = false
 local incentiveClaimThread = nil
+
+getgenv().guildQuestActive = false
 
 -- ======================================
 -- FUNCTIONS
@@ -134,46 +119,6 @@ local function restorePosition(pos)
             root.CFrame = CFrame.new(pos)
         end
     end
-end
-
-local function getSellPosition()
-    local overworld = workspace.Worlds["The Overworld"]
-    if overworld then
-        local sell = overworld:FindFirstChild("Sell")
-        if sell then
-            local ring = sell:FindFirstChild("Ring")
-            if ring then
-                return ring.Position
-            end
-        end
-    end
-    return Vector3.new(77, 6, -113)
-end
-
-local function getActiveQuests(filter)
-    local data = LocalData:Get()
-    local quests = {}
-    if data and data.Quests then
-        for _, quest in pairs(data.Quests) do
-            if not quest.Claimed then
-                local name = quest.Id or ""
-                if name:find(filter) and not name:find("bubble") then
-                    local task = quest.Tasks and quest.Tasks[1]
-                    if task then
-                        table.insert(quests, {
-                            id = quest.Id,
-                            type = task.Type,
-                            amount = task.Amount or 0,
-                            rarity = task.Rarity,
-                            egg = task.Egg,
-                            currency = task.Currency or (task.Item and task.Item.Currency),
-                        })
-                    end
-                end
-            end
-        end
-    end
-    return quests
 end
 
 local function getAvailableCrate()
@@ -222,25 +167,12 @@ local function getGuildActiveQuests()
 end
 
 local function doGuildQuest(taskText)
-    -- 1. Ignore Playtime, Fishing, Claw Machine, Hatch, Playtime
+    -- 1. Ignored Quests
     if taskText:find("Play") or taskText:find("Fish") or taskText:find("Claw") or taskText:find("Hatch") then
         return
     end
-    
-    -- 2. Bubbles (Teleport to Sell Area)
-    local blowNum = taskText:match("Blow%s+([%d%.]+[KMB]?)%s+Bubbles")
-    if blowNum then
-        teleportTo(SELL_AREA)
-        task.wait(0.5)
-        local startTime = tick()
-        while guildQuestRunning and (tick() - startTime < 10) do
-            pcall(function() RE:FireServer("BlowBubble") end)
-            task.wait(0.02)
-        end
-        return
-    end
-    
-    -- 3. Use Potions (Regular only)
+
+    -- 2. Potions (Does NOT pause hatching/season)
     local potNum = taskText:match("Use%s+([%d%.]+[KMB]?)%s+Potions")
     if potNum then
         local data = LocalData:Get()
@@ -254,6 +186,22 @@ local function doGuildQuest(taskText)
             end
         end
         return
+    end
+
+    -- ALL OTHER QUESTS WILL PAUSE SEASON/EGG HATCHING
+    getgenv().guildQuestActive = true
+    task.wait(1) -- Give the other scripts 1s to pause
+
+    -- 3. Bubbles (Teleport to Sell Area)
+    local blowNum = taskText:match("Blow%s+([%d%.]+[KMB]?)%s+Bubbles")
+    if blowNum then
+        teleportTo(SELL_AREA)
+        task.wait(0.5)
+        local startTime = tick()
+        while guildQuestRunning and (tick() - startTime < 10) do
+            pcall(function() RE:FireServer("BlowBubble") end)
+            task.wait(0.02)
+        end
     end
     
     -- 4. Collect Currency (Pearls/Coins/Gems/Tickets)
@@ -328,13 +276,53 @@ local function doGuildQuest(taskText)
             end
             constants.DefaultPickupRadius = originalRadius
         end
-        return
     end
+    
+    -- Done, unpause
+    getgenv().guildQuestActive = false
 end
 
 -- ======================================
--- ORIGINAL QUEST ENGINE
+-- ORIGINAL QUEST ENGINE (Added Priority Checks)
 -- ======================================
+local function getSellPosition()
+    local overworld = workspace.Worlds["The Overworld"]
+    if overworld then
+        local sell = overworld:FindFirstChild("Sell")
+        if sell then
+            local ring = sell:FindFirstChild("Ring")
+            if ring then return ring.Position end
+        end
+    end
+    return Vector3.new(77, 6, -113)
+end
+
+local function getActiveQuests(filter)
+    local data = LocalData:Get()
+    local quests = {}
+    if data and data.Quests then
+        for _, quest in pairs(data.Quests) do
+            if not quest.Claimed then
+                local name = quest.Id or ""
+                if name:find(filter) and not name:find("bubble") then
+                    local task = quest.Tasks and quest.Tasks[1]
+                    if task then
+                        table.insert(quests, {
+                            id = quest.Id,
+                            type = task.Type,
+                            amount = task.Amount or 0,
+                            rarity = task.Rarity,
+                            egg = task.Egg,
+                            currency = task.Currency or (task.Item and task.Item.Currency),
+                        })
+                    end
+                end
+            end
+        end
+    end
+    return quests
+end
+
 local function completeQuest(quest)
     if quest.type == "Bubbles" then
         getgenv().questEgg = nil
@@ -343,7 +331,7 @@ local function completeQuest(quest)
         local root = getRoot()
         if root then root.CFrame = CFrame.new(sellPos) end
         task.wait(0.5)
-        while true do
+        while not getgenv().guildQuestActive do
             pcall(function() Remote:FireServer("BlowBubble") end)
             task.wait(0.01)
             local newQuests = getActiveQuests(quest.id:match("^(.-)%d+$") or "")
@@ -363,7 +351,7 @@ local function completeQuest(quest)
             local pos = EGG_LOCATIONS[eggName] or EGG_LOCATIONS["Magma Egg"]
             if pos then teleportTo(pos) end
             task.wait(0.5)
-            while true do
+            while not getgenv().guildQuestActive do
                 pcall(function() Remote:InvokeServer("HatchEgg", eggName, HATCH_AMOUNT) end)
                 task.wait(1)
                 local newQuests = getActiveQuests(quest.id:match("^(.-)%d+$") or "")
@@ -380,7 +368,7 @@ local function completeQuest(quest)
             local pos = EGG_LOCATIONS["Spikey Egg"]
             if pos then teleportTo(pos) end
             task.wait(0.5)
-            while true do
+            while not getgenv().guildQuestActive do
                 pcall(function() Remote:InvokeServer("HatchEgg", "Spikey Egg", HATCH_AMOUNT) end)
                 task.wait(1)
                 local newQuests = getActiveQuests(quest.id:match("^(.-)%d+$") or "")
@@ -410,7 +398,7 @@ local function completeQuest(quest)
                 
                 local VIM = game:GetService("VirtualInputManager")
                 
-                while true do
+                while not getgenv().guildQuestActive do
                     crateName, crateAmount = getAvailableCrate()
                     if not crateName then break end
                     
@@ -447,14 +435,14 @@ local function completeQuest(quest)
             constants.DefaultPickupRadius = math.huge
             
             local orbThread = task.spawn(function()
-                while getgenv().questActive do
+                while getgenv().questActive and not getgenv().guildQuestActive do
                     pcall(function() Remote:FireServer("UseGoldenOrb") end)
                     task.wait(1)
                 end
             end)
             
             local shopThread = task.spawn(function()
-                while getgenv().questActive do
+                while getgenv().questActive and not getgenv().guildQuestActive do
                     local shops = {"shadow-shop", "alien-shop", "shard-shop", "dice-shop"}
                     for _, shop in ipairs(shops) do
                         for item = 1, 3 do
@@ -467,7 +455,7 @@ local function completeQuest(quest)
             
             teleportTo(GEM_AREA)
             
-            while true do
+            while not getgenv().guildQuestActive do
                 task.wait(3)
                 local newQuests = getActiveQuests(quest.id:match("^(.-)%d+$") or "")
                 local stillActive = false
@@ -488,7 +476,7 @@ local function completeQuest(quest)
             constants.DefaultPickupRadius = math.huge
             
             local orbThread = task.spawn(function()
-                while getgenv().questActive do
+                while getgenv().questActive and not getgenv().guildQuestActive do
                     pcall(function() Remote:FireServer("UseGoldenOrb") end)
                     task.wait(1)
                 end
@@ -496,7 +484,7 @@ local function completeQuest(quest)
             
             teleportTo(TICKET_AREA)
             
-            while true do
+            while not getgenv().guildQuestActive do
                 task.wait(3)
                 local newQuests = getActiveQuests(quest.id:match("^(.-)%d+$") or "")
                 local stillActive = false
@@ -517,7 +505,7 @@ local function completeQuest(quest)
             constants.DefaultPickupRadius = math.huge
             
             local orbThread = task.spawn(function()
-                while getgenv().questActive do
+                while getgenv().questActive and not getgenv().guildQuestActive do
                     pcall(function() Remote:FireServer("UseGoldenOrb") end)
                     task.wait(1)
                 end
@@ -525,7 +513,7 @@ local function completeQuest(quest)
             
             teleportTo(COIN_AREA)
             
-            while true do
+            while not getgenv().guildQuestActive do
                 local data = LocalData:Get()
                 local coins = data and data.Coins or 0
                 if coins >= COIN_CAP then
@@ -558,6 +546,11 @@ end
 local function questLoop(filter)
     return function()
         while true do
+            if getgenv().guildQuestActive then
+                task.wait(2)
+                continue
+            end
+
             local quests = getActiveQuests(filter)
             
             if #quests == 0 then
@@ -795,6 +788,7 @@ QuestTab:Toggle({
             end)
         else
             if guildQuestThread then task.cancel(guildQuestThread); guildQuestThread = nil end
+            getgenv().guildQuestActive = false
         end
     end,
 })
@@ -982,6 +976,11 @@ QuestTab:Toggle({
         if v then
             globalThread = task.spawn(function()
                 while globalRunning do
+                    if getgenv().guildQuestActive then
+                        task.wait(2)
+                        continue
+                    end
+                    
                     local quests = getActiveQuests("global")
                     
                     if #quests == 0 then
@@ -1132,6 +1131,11 @@ task.spawn(function()
         globalRunning = true
         globalThread = task.spawn(function()
             while globalRunning do
+                if getgenv().guildQuestActive then
+                    task.wait(2)
+                    continue
+                end
+                
                 local quests = getActiveQuests("global")
                 
                 if #quests == 0 then
