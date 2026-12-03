@@ -16,6 +16,7 @@ local Remote = require(ReplicatedStorage.Shared.Framework.Network.Remote)
 local constants = require(ReplicatedStorage.Shared.Constants)
 local RE = ReplicatedStorage.Shared.Framework.Network.Remote.RemoteEvent
 local HttpService = game:GetService("HttpService")
+local VirtualInputManager = game:GetService("VirtualInputManager")
 
 local request = http_request or request or (syn and syn.request)
 
@@ -48,6 +49,8 @@ local COIN_AREA = Vector3.new(36, 15971, 41)
 local GEM_AREA = Vector3.new(2286, 3158, 842)
 local TICKET_AREA = Vector3.new(9888, 20089, 242)
 local SEVENSEAS_SPAWN = Vector3.new(-23663, 7, -80)
+local SELL_AREA = Vector3.new(77, 6, -113)
+local MINIGAME_PARADISE = Vector3.new(9981, 26, 172)
 
 local EGG_LOCATIONS = {
     ["Common Egg"] = Vector3.new(-80, 7, 5),
@@ -78,7 +81,7 @@ local EGG_LOCATIONS = {
 }
 
 local originalRadius = constants.DefaultPickupRadius
-local PEARL_CRATES = {"Wooden Crate", "Steel Crate", "Golden Crate", "Classic Crate", "Galaxy Crate"}
+local PEARL_CRATES = {"Mystery Box", "Wooden Crate", "Steel Crate", "Golden Crate", "Classic Crate", "Galaxy Crate"}
 
 -- ======================================
 -- SETTINGS
@@ -89,6 +92,13 @@ local globalRunning = false
 local globalThread = nil
 local claimRunning = false
 local claimThread = nil
+local guildQuestRunning = false
+local guildQuestThread = nil
+local guildClaimRunning = false
+local guildClaimThread = nil
+local globalClaimRunning = false
+local globalClaimThread = nil
+
 local HATCH_AMOUNT = questSettings.hatchAmount or 12
 local COIN_CAP = 5000000000000
 local skippedQuests = {}
@@ -179,10 +189,153 @@ local function getAvailableCrate()
     return nil, 0
 end
 
-local function completeQuest(quest)
-    -- NOTE: Do NOT set questActive = false at the end.
-    -- The questLoop manages the flag now.
+-- ======================================
+-- GUILD QUEST ENGINE
+-- ======================================
+local function getGuildActiveQuests()
+    local pg = player:FindFirstChild("PlayerGui")
+    local sg = pg and pg:FindFirstChild("ScreenGui")
+    local guild = sg and sg:FindFirstChild("Guilds")
+    local results = {}
     
+    if guild then
+        for _, desc in ipairs(guild:GetDescendants()) do
+            if desc:IsA("TextLabel") and desc.Name == "Type" and desc.Text ~= "" then
+                local mainGoal = desc.Text
+                local isDone = false
+                local parentFrame = desc.Parent
+                
+                for _, child in ipairs(parentFrame:GetDescendants()) do
+                    if child:IsA("TextLabel") and child.Name == "Label" and child.Text == "Done" then
+                        isDone = true
+                        break
+                    end
+                end
+                
+                if not isDone then
+                    table.insert(results, { text = mainGoal })
+                end
+            end
+        end
+    end
+    return results
+end
+
+local function doGuildQuest(taskText)
+    -- 1. Ignore Playtime, Fishing, Claw Machine, Hatch, Playtime
+    if taskText:find("Play") or taskText:find("Fish") or taskText:find("Claw") or taskText:find("Hatch") then
+        return
+    end
+    
+    -- 2. Bubbles (Teleport to Sell Area)
+    local blowNum = taskText:match("Blow%s+([%d%.]+[KMB]?)%s+Bubbles")
+    if blowNum then
+        teleportTo(SELL_AREA)
+        task.wait(0.5)
+        local startTime = tick()
+        while guildQuestRunning and (tick() - startTime < 10) do
+            pcall(function() RE:FireServer("BlowBubble") end)
+            task.wait(0.02)
+        end
+        return
+    end
+    
+    -- 3. Use Potions (Regular only)
+    local potNum = taskText:match("Use%s+([%d%.]+[KMB]?)%s+Potions")
+    if potNum then
+        local data = LocalData:Get()
+        if data and data.Potions then
+            for _, potion in pairs(data.Potions) do
+                if potion.Amount > 0 and not potion.Name:find("Elixir") then
+                    pcall(function() RE:FireServer("UsePotion", potion.Name, potion.Level, potion.Amount) end)
+                    task.wait(0.5)
+                    break
+                end
+            end
+        end
+        return
+    end
+    
+    -- 4. Collect Currency (Pearls/Coins/Gems/Tickets)
+    local collectNum = taskText:match("Collect%s+([%d%.]+[KMB]?)%s+(.+)")
+    if collectNum then
+        local currency = collectNum:lower()
+        
+        if currency:find("pearl") then
+            local crateName, crateAmount = getAvailableCrate()
+            if crateName and crateAmount > 0 then
+                teleportTo(SEVENSEAS_SPAWN)
+                task.wait(0.5)
+                local VIM = VirtualInputManager
+                while guildQuestRunning do
+                    crateName, crateAmount = getAvailableCrate()
+                    if not crateName then break end
+                    
+                    local openAmount = math.min(crateAmount, 10)
+                    pcall(function() RE:FireServer("UseGift", crateName, openAmount) end)
+                    for i = 1, openAmount do
+                        VIM:SendMouseButtonEvent(0, 0, 0, true, game, 1)
+                        VIM:SendMouseButtonEvent(0, 0, 0, false, game, 1)
+                        task.wait(0.02)
+                    end
+                    task.wait(0.5)
+                    
+                    local active = getGuildActiveQuests()
+                    local stillActive = false
+                    for _, q in ipairs(active) do
+                        if q.text == taskText then stillActive = true; break end
+                    end
+                    if not stillActive then break end
+                end
+            end
+        elseif currency:find("gem") then
+            teleportTo(GEM_AREA)
+            constants.DefaultPickupRadius = math.huge
+            local startTime = tick()
+            while guildQuestRunning and (tick() - startTime < 15) do
+                pcall(function() RE:FireServer("UseGoldenOrb") end)
+                task.wait(1)
+                local active = getGuildActiveQuests()
+                local stillActive = false
+                for _, q in ipairs(active) do if q.text == taskText then stillActive = true; break end end
+                if not stillActive then break end
+            end
+            constants.DefaultPickupRadius = originalRadius
+        elseif currency:find("ticket") then
+            teleportTo(TICKET_AREA)
+            constants.DefaultPickupRadius = math.huge
+            local startTime = tick()
+            while guildQuestRunning and (tick() - startTime < 15) do
+                pcall(function() RE:FireServer("UseGoldenOrb") end)
+                task.wait(1)
+                local active = getGuildActiveQuests()
+                local stillActive = false
+                for _, q in ipairs(active) do if q.text == taskText then stillActive = true; break end end
+                if not stillActive then break end
+            end
+            constants.DefaultPickupRadius = originalRadius
+        else
+            teleportTo(COIN_AREA)
+            constants.DefaultPickupRadius = math.huge
+            local startTime = tick()
+            while guildQuestRunning and (tick() - startTime < 15) do
+                pcall(function() RE:FireServer("UseGoldenOrb") end)
+                task.wait(1)
+                local active = getGuildActiveQuests()
+                local stillActive = false
+                for _, q in ipairs(active) do if q.text == taskText then stillActive = true; break end end
+                if not stillActive then break end
+            end
+            constants.DefaultPickupRadius = originalRadius
+        end
+        return
+    end
+end
+
+-- ======================================
+-- ORIGINAL QUEST ENGINE
+-- ======================================
+local function completeQuest(quest)
     if quest.type == "Bubbles" then
         getgenv().questEgg = nil
         local prevPos = savePosition()
@@ -400,8 +553,6 @@ local function completeQuest(quest)
             restorePosition(prevPos)
         end
     end
-    
-    -- Removed: getgenv().questActive = false (managed by questLoop)
 end
 
 local function questLoop(filter)
@@ -410,7 +561,6 @@ local function questLoop(filter)
             local quests = getActiveQuests(filter)
             
             if #quests == 0 then
-                -- Truly done with all quests
                 skippedQuests = {}
                 getgenv().questActive = false
                 getgenv().questEgg = nil
@@ -418,7 +568,6 @@ local function questLoop(filter)
                 continue
             end
             
-            -- We have quests. Lock the flag ON before doing anything.
             getgenv().questActive = true
             
             local questToDo = nil
@@ -443,7 +592,6 @@ local function questLoop(filter)
                 getgenv().ActivityStatus.current = "Season Pass done!"
                 getgenv().ActivityStatus.trigger = true
             else
-                -- All remaining quests are skipped (pearl quests with no crates)
                 getgenv().questActive = false
                 getgenv().questEgg = nil
                 task.wait(30)
@@ -607,6 +755,121 @@ local function stopIncentiveClaimer()
 end
 
 -- ======================================
+-- UI - GUILD QUESTS & REWARDS
+-- ======================================
+QuestTab:Section({ Title = "Guild Quests & Rewards" })
+
+QuestTab:Paragraph({
+    Title = "⚠️ Note",
+    Desc = "Make sure u have Mystery Boxes, Ignored quest list: Claw Machine, Playtime, hatch xxx Egg, And Fishing",
+})
+
+QuestTab:Toggle({
+    Title = "Auto Guild Quests",
+    Desc = "Automatically completes Guild Quests (Bubbles, Potions, Currency)",
+    Value = questSettings.autoGuildQuest or false,
+    Callback = function(v)
+        guildQuestRunning = v
+        questSettings.autoGuildQuest = v
+        getgenv().HubSettings.quest = questSettings
+        saveHubSettings()
+        
+        if v then
+            guildQuestThread = task.spawn(function()
+                while guildQuestRunning do
+                    local tasks = getGuildActiveQuests()
+                    if #tasks > 0 then
+                        for _, taskData in ipairs(tasks) do
+                            if not guildQuestRunning then break end
+                            getgenv().ActivityStatus.current = "Doing Guild Quest: " .. taskData.text
+                            getgenv().ActivityStatus.trigger = true
+                            doGuildQuest(taskData.text)
+                        end
+                    else
+                        getgenv().ActivityStatus.current = "All Guild Quests Done or not visible!"
+                        getgenv().ActivityStatus.trigger = true
+                        task.wait(10)
+                    end
+                    task.wait(2)
+                end
+            end)
+        else
+            if guildQuestThread then task.cancel(guildQuestThread); guildQuestThread = nil end
+        end
+    end,
+})
+
+QuestTab:Toggle({
+    Title = "Auto Claim Guild Rewards",
+    Desc = "Smart claims Guild track rewards",
+    Value = questSettings.autoGuildClaim or false,
+    Callback = function(v)
+        guildClaimRunning = v
+        questSettings.autoGuildClaim = v
+        getgenv().HubSettings.quest = questSettings
+        saveHubSettings()
+        
+        if v then
+            guildClaimThread = task.spawn(function()
+                while guildClaimRunning do
+                    local data = LocalData:Get()
+                    if data and data.Guild and data.Guild.Claims then
+                        local currentSeason = data.Guild.Season and data.Guild.Season.Id or "S3"
+                        local claimed = data.Guild.Claims[currentSeason] or {}
+                        
+                        for i = 1, 38 do
+                            if not guildClaimRunning then break end
+                            if not claimed["Guild:" .. i] then
+                                pcall(function() RE:FireServer("GuildClaimReward", "Guild", i) end)
+                                task.wait(0.2)
+                            end
+                        end
+                    end
+                    task.wait(5)
+                end
+            end)
+        else
+            if guildClaimThread then task.cancel(guildClaimThread); guildClaimThread = nil end
+        end
+    end,
+})
+
+QuestTab:Toggle({
+    Title = "Auto Claim Global Rewards",
+    Desc = "Smart claims Global track rewards",
+    Value = questSettings.autoGlobalClaim or false,
+    Callback = function(v)
+        globalClaimRunning = v
+        questSettings.autoGlobalClaim = v
+        getgenv().HubSettings.quest = questSettings
+        saveHubSettings()
+        
+        if v then
+            globalClaimThread = task.spawn(function()
+                while globalClaimRunning do
+                    local data = LocalData:Get()
+                    if data and data.Guild and data.Guild.Claims then
+                        local currentSeason = data.Guild.Season and data.Guild.Season.Id or "S3"
+                        local claimed = data.Guild.Claims[currentSeason] or {}
+                        
+                        for i = 1, 20 do
+                            if not globalClaimRunning then break end
+                            if not claimed["Global:" .. i] then
+                                pcall(function() RE:FireServer("GuildClaimReward", "Global", i) end)
+                                task.wait(0.2)
+                            end
+                        end
+                    end
+                    task.wait(5)
+                end
+            end)
+        else
+            if globalClaimThread then task.cancel(globalClaimThread); globalClaimThread = nil end
+        end
+    end,
+})
+
+-- ======================================
 -- UI - SEASON PASS
 -- ======================================
 QuestTab:Section({ Title = "Season Pass" })
@@ -688,7 +951,6 @@ QuestTab:Toggle({
                         break
                     end
                     
-                    -- Completely silent claim via remote
                     pcall(function() RE:FireServer("ClaimSeason") end)
                     task.wait(5)
                 end
@@ -728,7 +990,6 @@ QuestTab:Toggle({
                         getgenv().questEgg = nil
                         task.wait(60)
                     else
-                        -- Lock the flag ON before doing anything
                         getgenv().questActive = true
                         
                         local questToDo = nil
@@ -795,6 +1056,72 @@ QuestTab:Toggle({
 -- ======================================
 task.spawn(function()
     task.wait(1.5)
+    
+    if questSettings.autoGuildQuest then
+        guildQuestRunning = true
+        guildQuestThread = task.spawn(function()
+            while guildQuestRunning do
+                local tasks = getGuildActiveQuests()
+                if #tasks > 0 then
+                    for _, taskData in ipairs(tasks) do
+                        if not guildQuestRunning then break end
+                        getgenv().ActivityStatus.current = "Doing Guild Quest: " .. taskData.text
+                        getgenv().ActivityStatus.trigger = true
+                        doGuildQuest(taskData.text)
+                    end
+                else
+                    getgenv().ActivityStatus.current = "All Guild Quests Done or not visible!"
+                    getgenv().ActivityStatus.trigger = true
+                    task.wait(10)
+                end
+                task.wait(2)
+            end
+        end)
+    end
+
+    if questSettings.autoGuildClaim then
+        guildClaimRunning = true
+        guildClaimThread = task.spawn(function()
+            while guildClaimRunning do
+                local data = LocalData:Get()
+                if data and data.Guild and data.Guild.Claims then
+                    local currentSeason = data.Guild.Season and data.Guild.Season.Id or "S3"
+                    local claimed = data.Guild.Claims[currentSeason] or {}
+                    
+                    for i = 1, 38 do
+                        if not guildClaimRunning then break end
+                        if not claimed["Guild:" .. i] then
+                            pcall(function() RE:FireServer("GuildClaimReward", "Guild", i) end)
+                            task.wait(0.2)
+                        end
+                    end
+                end
+                task.wait(5)
+            end
+        end)
+    end
+
+    if questSettings.autoGlobalClaim then
+        globalClaimRunning = true
+        globalClaimThread = task.spawn(function()
+            while globalClaimRunning do
+                local data = LocalData:Get()
+                if data and data.Guild and data.Guild.Claims then
+                    local currentSeason = data.Guild.Season and data.Guild.Season.Id or "S3"
+                    local claimed = data.Guild.Claims[currentSeason] or {}
+                    
+                    for i = 1, 20 do
+                        if not globalClaimRunning then break end
+                        if not claimed["Global:" .. i] then
+                            pcall(function() RE:FireServer("GuildClaimReward", "Global", i) end)
+                            task.wait(0.2)
+                        end
+                    end
+                end
+                task.wait(5)
+            end
+        end)
+    end
     
     if questSettings.autoSeason then
         seasonRunning = true
