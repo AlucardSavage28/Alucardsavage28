@@ -1,5 +1,5 @@
 -- ================================================
--- QUEST TAB (WINDUI VERSION)
+-- QUEST TAB (WINDUI VERSION) - FINAL
 -- ================================================
 repeat task.wait() until getgenv().Window
 local Window = getgenv().Window
@@ -59,10 +59,11 @@ local EGG_LOCATIONS = {
     ["Mining Egg"] = Vector3.new(-122, 11, -69), ["Neon Egg"] = Vector3.new(-81, 10, -61),
     ["Cyber Egg"] = Vector3.new(-92, 10, -67), ["Rainbow Egg"] = Vector3.new(-140, 10, -57),
     ["Nightmare Egg"] = Vector3.new(-146, 10, -47), ["Infinity Egg"] = Vector3.new(-106, 12, -28),
+    ["Secret Egg"] = Vector3.new(-19438, 8, 18839), ["Showman Egg"] = Vector3.new(-130, 10, -60),
     ["Spikey Egg"] = Vector3.new(-128, 10, 9), ["Magma Egg"] = Vector3.new(-137, 11, 3),
     ["Crystal Egg"] = Vector3.new(-144, 10, -5), ["Lunar Egg"] = Vector3.new(-148, 11, -15),
     ["Void Egg"] = Vector3.new(-150, 11, -26), ["Hell Egg"] = Vector3.new(-149, 11, -37),
-    ["Secret Egg"] = Vector3.new(-19438, 8, 18839), ["Showman Egg"] = Vector3.new(-130, 10, -60),
+    ["Harvest Egg"] = Vector3.new(292, 9, 197), ["Neon Pumpkin Egg"] = Vector3.new(284, 9, 207),
 }
 
 local originalRadius = constants.DefaultPickupRadius
@@ -134,29 +135,78 @@ local function getAvailableCrate()
     return nil, 0
 end
 
+local function parseGameNumber(str)
+    if not str then return 0 end
+    local clean = str:gsub("<[^>]+>", ""):gsub("%s+", ""):upper()
+    local num, suffix = clean:match("^([%d%.]+)([KMBTQAI]*)")
+    if not num then return 0 end
+    num = tonumber(num) or 0
+    
+    if suffix == "K" then return num * 1e3
+    elseif suffix == "M" then return num * 1e6
+    elseif suffix == "B" then return num * 1e9
+    elseif suffix == "T" then return num * 1e12
+    elseif suffix == "Q" then return num * 1e15
+    elseif suffix == "QA" then return num * 1e15
+    elseif suffix == "QI" then return num * 1e18
+    else return num end
+end
+
+local function getGuildUI()
+    local pg = player:FindFirstChild("PlayerGui")
+    local sg = pg and pg:FindFirstChild("ScreenGui")
+    return sg and sg:FindFirstChild("Guilds")
+end
+
+-- Gets the exact progress label from the Rewards tab
+local function getProgressFromUI(guild)
+    local lastFrame = guild.Frame.Content.Rewards.Last
+    if lastFrame then
+        local bar = lastFrame:FindFirstChild("Bar")
+        if bar then
+            local label = bar:FindFirstChild("Label")
+            if label then
+                local clean = label.Text:gsub("<[^>]+>", "")
+                local current = clean:match("^([%d%.]+[KMBTQAI]*)%s*/")
+                if current then
+                    return parseGameNumber(current), clean
+                end
+            end
+        end
+    end
+    return 0, "Not Found"
+end
+
+local function getRewardCost(frame)
+    for _, desc in ipairs(frame:GetDescendants()) do
+        if desc:IsA("TextLabel") then
+            local clean = desc.Text:gsub("<[^>]+>", "")
+            if clean:match("^[%d%.]+[KMBTQAI]+$") then
+                return parseGameNumber(clean), clean
+            end
+        end
+    end
+    return 0, "0"
+end
+
 -- ======================================
 -- GUILD QUEST ENGINE
 -- ======================================
 local function getGuildActiveQuests()
-    local pg = player:FindFirstChild("PlayerGui")
-    local sg = pg and pg:FindFirstChild("ScreenGui")
-    local guild = sg and sg:FindFirstChild("Guilds")
+    local guild = getGuildUI()
     local results = {}
-    
     if guild then
         for _, desc in ipairs(guild:GetDescendants()) do
             if desc:IsA("TextLabel") and desc.Name == "Type" and desc.Text ~= "" then
                 local mainGoal = desc.Text
                 local isDone = false
                 local parentFrame = desc.Parent
-                
                 for _, child in ipairs(parentFrame:GetDescendants()) do
                     if child:IsA("TextLabel") and child.Name == "Label" and child.Text == "Done" then
                         isDone = true
                         break
                     end
                 end
-                
                 if not isDone then
                     table.insert(results, { text = mainGoal })
                 end
@@ -167,12 +217,10 @@ local function getGuildActiveQuests()
 end
 
 local function doGuildQuest(taskText)
-    -- 1. Ignored Quests
     if taskText:find("Play") or taskText:find("Fish") or taskText:find("Claw") or taskText:find("Hatch") then
         return
     end
 
-    -- 2. Potions (Does NOT pause hatching/season)
     local potNum = taskText:match("Use%s+([%d%.]+[KMB]?)%s+Potions")
     if potNum then
         local data = LocalData:Get()
@@ -188,11 +236,9 @@ local function doGuildQuest(taskText)
         return
     end
 
-    -- ALL OTHER QUESTS WILL PAUSE SEASON/EGG HATCHING
     getgenv().guildQuestActive = true
-    task.wait(1) -- Give the other scripts 1s to pause
+    task.wait(1)
 
-    -- 3. Bubbles (Teleport to Sell Area)
     local blowNum = taskText:match("Blow%s+([%d%.]+[KMB]?)%s+Bubbles")
     if blowNum then
         teleportTo(SELL_AREA)
@@ -204,11 +250,9 @@ local function doGuildQuest(taskText)
         end
     end
     
-    -- 4. Collect Currency (Pearls/Coins/Gems/Tickets)
     local collectNum = taskText:match("Collect%s+([%d%.]+[KMB]?)%s+(.+)")
     if collectNum then
         local currency = collectNum:lower()
-        
         if currency:find("pearl") then
             local crateName, crateAmount = getAvailableCrate()
             if crateName and crateAmount > 0 then
@@ -218,7 +262,6 @@ local function doGuildQuest(taskText)
                 while guildQuestRunning do
                     crateName, crateAmount = getAvailableCrate()
                     if not crateName then break end
-                    
                     local openAmount = math.min(crateAmount, 10)
                     pcall(function() RE:FireServer("UseGift", crateName, openAmount) end)
                     for i = 1, openAmount do
@@ -227,7 +270,6 @@ local function doGuildQuest(taskText)
                         task.wait(0.02)
                     end
                     task.wait(0.5)
-                    
                     local active = getGuildActiveQuests()
                     local stillActive = false
                     for _, q in ipairs(active) do
@@ -277,13 +319,11 @@ local function doGuildQuest(taskText)
             constants.DefaultPickupRadius = originalRadius
         end
     end
-    
-    -- Done, unpause
     getgenv().guildQuestActive = false
 end
 
 -- ======================================
--- ORIGINAL QUEST ENGINE (Added Priority Checks)
+-- ORIGINAL QUEST ENGINE
 -- ======================================
 local function getSellPosition()
     local overworld = workspace.Worlds["The Overworld"]
@@ -609,70 +649,37 @@ end
 local function checkSeasonPremiumPet()
     local data = LocalData:Get()
     if not data or not data.Season then return nil end
-    
-    if data.Season.Premium then
-        return nil
-    end
-    
+    if data.Season.Premium then return nil end
     local currentLevel = data.Season.Level
-    
     if data.Season.InfinityTiers then
         for _, tier in ipairs(data.Season.InfinityTiers) do
             if tier.Tier == currentLevel and tier.Premium and tier.Premium.Type == "Pet" then
                 local rarity = getPetTrueRarity(tier.Premium.Name)
                 if rarity then
-                    return {
-                        name = tier.Premium.Name,
-                        rarity = rarity,
-                        xl = tier.Premium.XL,
-                        tier = tier.Tier,
-                    }
+                    return { name = tier.Premium.Name, rarity = rarity, xl = tier.Premium.XL, tier = tier.Tier }
                 end
             end
         end
     end
-    
     return nil
 end
 
 local function sendSeasonPremiumWebhook(premiumPet)
     local webhookURL = settings.activity and settings.activity.webhookURL or ""
     local discordID = settings.activity and settings.activity.userId or ""
-    
     if webhookURL == "" then return end
     if not request then return end
-    
     discordID = tostring(discordID):gsub("%s+", "")
-    
     local rarityText = premiumPet.rarity
     if premiumPet.xl then rarityText = rarityText .. " XL" end
-    
     local pingMsg = ""
-    if discordID ~= "" then
-        pingMsg = "<@" .. discordID .. "> "
-    end
-    
+    if discordID ~= "" then pingMsg = "<@" .. discordID .. "> " end
     local payload = {
         content = pingMsg .. "STOP! Premium Season Pet Found!",
         allowed_mentions = { parse = { "users" } },
-        embeds = {
-            {
-                title = "PREMIUM SEASON PET FOUND!",
-                description = "**Auto Claim has STOPPED!**\n\n**Pet:** " .. premiumPet.name .. "\n**Rarity:** " .. rarityText .. "\n**Tier:** " .. premiumPet.tier .. "\n\nBuy the Premium Pass before claiming to get this pet!",
-                color = 0xFF0000,
-                footer = { text = "Renoa Hub * " .. os.date("%Y-%m-%d %H:%M:%S") }
-            }
-        }
+        embeds = { { title = "PREMIUM SEASON PET FOUND!", description = "**Auto Claim has STOPPED!**\n\n**Pet:** " .. premiumPet.name .. "\n**Rarity:** " .. rarityText .. "\n**Tier:** " .. premiumPet.tier .. "\n\nBuy the Premium Pass before claiming to get this pet!", color = 0xFF0000, footer = { text = "Renoa Hub * " .. os.date("%Y-%m-%d %H:%M:%S") } } }
     }
-    
-    pcall(function()
-        request({
-            Url = webhookURL,
-            Method = "POST",
-            Headers = {["Content-Type"] = "application/json"},
-            Body = HttpService:JSONEncode(payload)
-        })
-    end)
+    pcall(function() request({ Url = webhookURL, Method = "POST", Headers = {["Content-Type"] = "application/json"}, Body = HttpService:JSONEncode(payload) }) end)
 end
 
 -- ======================================
@@ -682,22 +689,14 @@ local function claimIncentiveRewards()
     local pg = player:FindFirstChild("PlayerGui")
     local sg = pg and pg:FindFirstChild("ScreenGui")
     local gi = sg and sg:FindFirstChild("GlobalIncentive")
-    
     if not gi then return end
-    
-    local scroller = gi.Frame
-        and gi.Frame:FindFirstChild("Content")
-        and gi.Frame.Content:FindFirstChild("Rewards")
-        and gi.Frame.Content.Rewards:FindFirstChild("ScrollingFrame")
-    
+    local scroller = gi.Frame and gi.Frame:FindFirstChild("Content") and gi.Frame.Content:FindFirstChild("Rewards") and gi.Frame.Content.Rewards:FindFirstChild("ScrollingFrame")
     if scroller then
         for _, segment in ipairs(scroller:GetChildren()) do
             if segment.Name:find("^Segment") then
                 for _, reward in ipairs(segment:GetChildren()) do
                     if reward.Name:find("^Reward") then
-                        local claimBtn = reward:FindFirstChild("Cover")
-                            and reward.Cover:FindFirstChild("Claim")
-                            and reward.Cover.Claim:FindFirstChild("Button")
+                        local claimBtn = reward:FindFirstChild("Cover") and reward.Cover:FindFirstChild("Claim") and reward.Cover.Claim:FindFirstChild("Button")
                         if claimBtn and claimBtn:IsA("ImageButton") then
                             pcall(function() firesignal(claimBtn.Activated) end)
                             task.wait(0.6)
@@ -707,17 +706,11 @@ local function claimIncentiveRewards()
             end
         end
     end
-    
-    local globalContent = gi:FindFirstChild("Global")
-        and gi.Global:FindFirstChild("List")
-        and gi.Global.List:FindFirstChild("Content")
-        and gi.Global.List.Content:FindFirstChild("Rewards")
-    
+    local globalContent = gi:FindFirstChild("Global") and gi.Global:FindFirstChild("List") and gi.Global.List:FindFirstChild("Content") and gi.Global.List.Content:FindFirstChild("Rewards")
     if globalContent then
         for _, item in ipairs(globalContent:GetChildren()) do
             if item.Name == "Template" then
-                local claimBtn = item:FindFirstChild("Claim")
-                    and item.Claim:FindFirstChild("Button")
+                local claimBtn = item:FindFirstChild("Claim") and item.Claim:FindFirstChild("Button")
                 if claimBtn and claimBtn:IsA("ImageButton") then
                     pcall(function() firesignal(claimBtn.Activated) end)
                     task.wait(0.6)
@@ -730,7 +723,6 @@ end
 local function startIncentiveClaimer()
     if incentiveClaimThread then return end
     incentiveClaimRunning = true
-    
     incentiveClaimThread = task.spawn(function()
         while incentiveClaimRunning do
             pcall(function() claimIncentiveRewards() end)
@@ -795,7 +787,7 @@ QuestTab:Toggle({
 
 QuestTab:Toggle({
     Title = "Auto Claim Guild Rewards",
-    Desc = "Smart claims Guild track rewards",
+    Desc = "Smart claims Guild track rewards (Only checks Stars)",
     Value = questSettings.autoGuildClaim or false,
     Callback = function(v)
         guildClaimRunning = v
@@ -806,16 +798,23 @@ QuestTab:Toggle({
         if v then
             guildClaimThread = task.spawn(function()
                 while guildClaimRunning do
-                    local data = LocalData:Get()
-                    if data and data.Guild and data.Guild.Claims then
+                    local guild = getGuildUI()
+                    if guild then
+                        local data = LocalData:Get()
                         local currentSeason = data.Guild.Season and data.Guild.Season.Id or "S3"
                         local claimed = data.Guild.Claims[currentSeason] or {}
                         
+                        local progressNum, progressStr = getProgressFromUI(guild)
+                        local rail = guild.Frame.Content.Rewards.RewardRail
+                        
                         for i = 1, 38 do
-                            if not guildClaimRunning then break end
-                            if not claimed["Guild:" .. i] then
-                                pcall(function() RE:FireServer("GuildClaimReward", "Guild", i) end)
-                                task.wait(0.2)
+                            local frame = rail:FindFirstChild("GuildReward" .. i)
+                            if frame and not claimed["Guild:" .. i] then
+                                local cost = getRewardCost(frame)
+                                if progressNum >= cost then
+                                    pcall(function() RE:FireServer("GuildClaimReward", "Guild", i) end)
+                                    task.wait(0.2)
+                                end
                             end
                         end
                     end
@@ -830,7 +829,7 @@ QuestTab:Toggle({
 
 QuestTab:Toggle({
     Title = "Auto Claim Global Rewards",
-    Desc = "Smart claims Global track rewards",
+    Desc = "Smart claims Global track rewards (Only checks Bubbles)",
     Value = questSettings.autoGlobalClaim or false,
     Callback = function(v)
         globalClaimRunning = v
@@ -841,16 +840,23 @@ QuestTab:Toggle({
         if v then
             globalClaimThread = task.spawn(function()
                 while globalClaimRunning do
-                    local data = LocalData:Get()
-                    if data and data.Guild and data.Guild.Claims then
+                    local guild = getGuildUI()
+                    if guild then
+                        local data = LocalData:Get()
                         local currentSeason = data.Guild.Season and data.Guild.Season.Id or "S3"
                         local claimed = data.Guild.Claims[currentSeason] or {}
                         
+                        local progressNum, progressStr = getProgressFromUI(guild)
+                        local rail = guild.Frame.Content.Rewards.RewardRail
+                        
                         for i = 1, 20 do
-                            if not globalClaimRunning then break end
-                            if not claimed["Global:" .. i] then
-                                pcall(function() RE:FireServer("GuildClaimReward", "Global", i) end)
-                                task.wait(0.2)
+                            local frame = rail:FindFirstChild("GlobalReward" .. i)
+                            if frame and not claimed["Global:" .. i] then
+                                local cost = getRewardCost(frame)
+                                if progressNum >= cost then
+                                    pcall(function() RE:FireServer("GuildClaimReward", "Global", i) end)
+                                    task.wait(0.2)
+                                end
                             end
                         end
                     end
@@ -1082,16 +1088,23 @@ task.spawn(function()
         guildClaimRunning = true
         guildClaimThread = task.spawn(function()
             while guildClaimRunning do
-                local data = LocalData:Get()
-                if data and data.Guild and data.Guild.Claims then
+                local guild = getGuildUI()
+                if guild then
+                    local data = LocalData:Get()
                     local currentSeason = data.Guild.Season and data.Guild.Season.Id or "S3"
                     local claimed = data.Guild.Claims[currentSeason] or {}
                     
+                    local progressNum, progressStr = getProgressFromUI(guild)
+                    local rail = guild.Frame.Content.Rewards.RewardRail
+                    
                     for i = 1, 38 do
-                        if not guildClaimRunning then break end
-                        if not claimed["Guild:" .. i] then
-                            pcall(function() RE:FireServer("GuildClaimReward", "Guild", i) end)
-                            task.wait(0.2)
+                        local frame = rail:FindFirstChild("GuildReward" .. i)
+                        if frame and not claimed["Guild:" .. i] then
+                            local cost = getRewardCost(frame)
+                            if progressNum >= cost then
+                                pcall(function() RE:FireServer("GuildClaimReward", "Guild", i) end)
+                                task.wait(0.2)
+                            end
                         end
                     end
                 end
@@ -1104,16 +1117,23 @@ task.spawn(function()
         globalClaimRunning = true
         globalClaimThread = task.spawn(function()
             while globalClaimRunning do
-                local data = LocalData:Get()
-                if data and data.Guild and data.Guild.Claims then
+                local guild = getGuildUI()
+                if guild then
+                    local data = LocalData:Get()
                     local currentSeason = data.Guild.Season and data.Guild.Season.Id or "S3"
                     local claimed = data.Guild.Claims[currentSeason] or {}
                     
+                    local progressNum, progressStr = getProgressFromUI(guild)
+                    local rail = guild.Frame.Content.Rewards.RewardRail
+                    
                     for i = 1, 20 do
-                        if not globalClaimRunning then break end
-                        if not claimed["Global:" .. i] then
-                            pcall(function() RE:FireServer("GuildClaimReward", "Global", i) end)
-                            task.wait(0.2)
+                        local frame = rail:FindFirstChild("GlobalReward" .. i)
+                        if frame and not claimed["Global:" .. i] then
+                            local cost = getRewardCost(frame)
+                            if progressNum >= cost then
+                                pcall(function() RE:FireServer("GuildClaimReward", "Global", i) end)
+                                task.wait(0.2)
+                            end
                         end
                     end
                 end
