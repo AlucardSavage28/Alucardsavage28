@@ -825,13 +825,19 @@ task.spawn(function()
                 if bountyThread then task.cancel(bountyThread) end
                 bountyThread = task.spawn(function()
                     while bountyEnabled do
+                        -- CHECK: If a quest is active, wait and don't fight for teleport
+                        if getgenv().questActive or getgenv().guildQuestActive then
+                            task.wait(1)
+                            continue
+                        end
+
                         local matchesFilter = (bountyRarityFilter == "Current") or (currentBountyRarity == bountyRarityFilter)
                         local specialEggActive = false
                         if multiEggEnabled and findMultiEgg() then specialEggActive = true end
                         if adminShadowEnabled and findAdminShadowEgg() then specialEggActive = true end
                         if doodleEnabled and isRiftExists("doodle-rift") then specialEggActive = true end
                         
-                        if matchesFilter and currentBountyEgg ~= "None" and not getgenv().questActive and not specialEggActive then
+                        if matchesFilter and currentBountyEgg ~= "None" and not specialEggActive then
                             teleportToEgg(currentBountyEgg)
                             pcall(function() Remote:FireServer("HatchEgg", currentBountyEgg, HATCH_AMOUNT) end)
                             task.wait(0.03) -- FASTER
@@ -1056,13 +1062,19 @@ task.spawn(function()
     if bountyEnabled then
         bountyThread = task.spawn(function()
             while bountyEnabled do
+                -- CHECK: If a quest is active, wait and don't fight for teleport
+                if getgenv().questActive or getgenv().guildQuestActive then
+                    task.wait(1)
+                    continue
+                end
+
                 local matchesFilter = (bountyRarityFilter == "Current") or (currentBountyRarity == bountyRarityFilter)
                 local specialEggActive = false
                 if multiEggEnabled and findMultiEgg() then specialEggActive = true end
                 if adminShadowEnabled and findAdminShadowEgg() then specialEggActive = true end
                 if doodleEnabled and isRiftExists("doodle-rift") then specialEggActive = true end
                 
-                if matchesFilter and currentBountyEgg ~= "None" and not getgenv().questActive and not specialEggActive then
+                if matchesFilter and currentBountyEgg ~= "None" and not specialEggActive then
                     teleportToEgg(currentBountyEgg)
                     pcall(function() Remote:FireServer("HatchEgg", currentBountyEgg, HATCH_AMOUNT) end)
                     task.wait(0.03)
