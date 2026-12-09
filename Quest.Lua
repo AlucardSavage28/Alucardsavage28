@@ -158,7 +158,6 @@ local function getGuildUI()
     return sg and sg:FindFirstChild("Guilds")
 end
 
--- Gets the exact progress label from the Rewards tab
 local function getProgressFromUI(guild)
     local lastFrame = guild.Frame.Content.Rewards.Last
     if lastFrame then
@@ -323,7 +322,7 @@ local function doGuildQuest(taskText)
 end
 
 -- ======================================
--- ORIGINAL QUEST ENGINE
+-- ORIGINAL QUEST ENGINE (Pearl Skip Update)
 -- ======================================
 local function getSellPosition()
     local overworld = workspace.Worlds["The Overworld"]
@@ -606,12 +605,11 @@ local function questLoop(filter)
             local questToDo = nil
             for _, q in ipairs(quests) do
                 local curr = q.currency or ""
-                if q.type == "Hatch" and not q.egg and not q.rarity then
-                elseif q.type == "Collect" and curr:lower():find("pearl") then
-                    if not skippedQuests[q.id] then
-                        questToDo = q
-                        break
-                    end
+                -- WE NOW SKIP PEARL QUESTS ENTIRELY
+                if q.type == "Collect" and curr:lower():find("pearl") then
+                    skippedQuests[q.id] = true
+                elseif q.type == "Hatch" and not q.egg and not q.rarity then
+                    -- Skip
                 else
                     questToDo = q
                     break
@@ -1000,12 +998,11 @@ QuestTab:Toggle({
                         local questToDo = nil
                         for _, q in ipairs(quests) do
                             local curr = q.currency or ""
+                            -- WE NOW SKIP PEARL QUESTS ENTIRELY
                             if q.type == "Collect" and curr:lower():find("pearl") then
-                                if not skippedQuests[q.id] then
-                                    questToDo = q
-                                    break
-                                end
+                                skippedQuests[q.id] = true
                             elseif q.type == "Hatch" and not q.egg and not q.rarity then
+                                -- Skip
                             else
                                 questToDo = q
                                 break
@@ -1169,12 +1166,11 @@ task.spawn(function()
                     local questToDo = nil
                     for _, q in ipairs(quests) do
                         local curr = q.currency or ""
+                        -- WE NOW SKIP PEARL QUESTS ENTIRELY
                         if q.type == "Collect" and curr:lower():find("pearl") then
-                            if not skippedQuests[q.id] then
-                                questToDo = q
-                                break
-                            end
+                            skippedQuests[q.id] = true
                         elseif q.type == "Hatch" and not q.egg and not q.rarity then
+                            -- Skip
                         else
                             questToDo = q
                             break
