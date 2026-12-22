@@ -1,5 +1,5 @@
 -- ================================================
--- WEBHOOK TAB (WINDUI VERSION)
+-- WEBHOOK TAB (WINDUI VERSION) - FIXED STATS
 -- ================================================
 repeat task.wait() until getgenv().Window
 local Window = getgenv().Window
@@ -73,7 +73,7 @@ local autoRejoinEnabled = settings.webhook.autoRejoin or false
 local oddsThresholdInput = settings.webhook.oddsThreshold or ""
 
 -- ======================================
--- SKIP LIST — Private webhook only, public still sent
+-- SKIP LIST
 -- ======================================
 local SKIP_PRIVATE_PETS = {
     ["Inferno Bull"] = true,
@@ -116,35 +116,24 @@ local RARE_EGGS = {
 local rareEggsSeen = {}
 
 -- ======================================
--- TRUE RARITY DETECTION
+-- TRUE RARITY
 -- ======================================
 local function getTrueRarity(info)
     if not info then return "Unknown" end
-    
-    if info.Void then
-        return "Void"
-    elseif info.Infinity then
-        return "Infinity"
-    elseif info.Celestial then
-        return "Celestial"
-    elseif info.Rarity then
-        return info.Rarity
+    if info.Void then return "Void"
+    elseif info.Infinity then return "Infinity"
+    elseif info.Celestial then return "Celestial"
+    elseif info.Rarity then return info.Rarity
     end
-    
     return "Unknown"
 end
 
 local function isTrackedRarity(info)
     local rarity = getTrueRarity(info)
     if not rarity then return false end
-    
-    if rarity == "Void" or rarity == "Infinity" or rarity == "Celestial" then
-        return true
-    end
-    
+    if rarity == "Void" or rarity == "Infinity" or rarity == "Celestial" then return true end
     if rarity:find("Secret") then return true end
     if rarity:find("Super Legendary") then return true end
-    
     return false
 end
 
@@ -153,83 +142,55 @@ end
 -- ======================================
 local function getPetOrigin(info)
     if not info then return "Unknown" end
-    
     local egg = info.Egg or ""
     local tag = info.Tag or ""
     
-    if tag:find("Rebirth Machine") then
-        return "Rebirth Machine"
-    elseif tag:find("Secret Bounty") then
-        return "Bounty"
-    elseif tag:find("Leaderboard") then
-        return "Leaderboard"
-    elseif tag:find("Season") or tag:find("Mega Shop") then
-        return "Season Pass"
-    elseif tag:find("Competitive") or tag:find("Comp") then
-        return "Competitive"
-    elseif tag:find("Global") or tag:find("Incentive") then
-        return "Global Incentive"
-    elseif tag:find("Admin") or info.AdminAbuse then
-        return "Admin Abuse Egg"
+    if tag:find("Rebirth Machine") then return "Rebirth Machine"
+    elseif tag:find("Secret Bounty") then return "Bounty"
+    elseif tag:find("Leaderboard") then return "Leaderboard"
+    elseif tag:find("Season") or tag:find("Mega Shop") then return "Season Pass"
+    elseif tag:find("Competitive") or tag:find("Comp") then return "Competitive"
+    elseif tag:find("Global") or tag:find("Incentive") then return "Global Incentive"
+    elseif tag:find("Admin") or info.AdminAbuse then return "Admin Abuse Egg"
     end
     
-    if egg and egg ~= "" and egg ~= "Unknown" then
-        return egg
-    end
-    
+    if egg and egg ~= "" and egg ~= "Unknown" then return egg end
     return "Unknown"
 end
 
 -- ======================================
--- ORIGIN BYPASS (UPDATED)
--- Only Infinity bypasses now
+-- ORIGIN BYPASS (only Infinity bypasses now)
 -- ======================================
 local function isOriginBypass(origin, rarity)
-    if rarity == "Infinity" then
-        return true
-    end
+    if rarity == "Infinity" then return true end
     return false
 end
 
 local function shouldSkipPet(origin, rarity)
-    if origin == "Season Pass" and rarity == "Secret" then
-        return true
-    end
+    if origin == "Season Pass" and rarity == "Secret" then return true end
     return false
 end
 
 -- ======================================
--- ODDS THRESHOLD PARSER
+-- ODDS THRESHOLD
 -- ======================================
 local function parseOddsInput(input)
     if not input or input == "" then return nil end
-    
     local text = string.lower(string.gsub(input, "%s+", ""))
     local num, suffix = text:match("^(%d+%.?%d*)([bmtk]?)$")
-    
     if not num then return nil end
-    
     num = tonumber(num)
-    
-    if suffix == "t" then
-        return num * 1e12
-    elseif suffix == "b" then
-        return num * 1e9
-    elseif suffix == "m" then
-        return num * 1e6
-    elseif suffix == "k" then
-        return num * 1e3
-    else
-        return num
-    end
+    if suffix == "t" then return num * 1e12
+    elseif suffix == "b" then return num * 1e9
+    elseif suffix == "m" then return num * 1e6
+    elseif suffix == "k" then return num * 1e3
+    else return num end
 end
 
 local function getOneInX(chance)
     if not chance then return math.huge end
     local chanceNum = tonumber(chance) or 0
-    if chanceNum > 0 then
-        return 100 / chanceNum
-    end
+    if chanceNum > 0 then return 100 / chanceNum end
     return math.huge
 end
 
@@ -238,31 +199,20 @@ local function getThreshold()
 end
 
 -- ======================================
--- ENCHANT DISPLAY NAMES & IMAGES
+-- ENCHANT NAMES + IMAGES
 -- ======================================
 local ENCHANT_NAMES = {
-    ["super-burst"] = "Burst Blessing",
-    ["super-burst-plus"] = "Burst Blessing+",
-    ["super-shiny"] = "Shiny Blessing",
-    ["super-shiny-plus"] = "Shiny Blessing+",
-    ["super-luck"] = "Luck Boost",
-    ["super-luck-plus"] = "Luck Boost+",
-    ["super-speed"] = "Hatch Blessing",
-    ["super-speed-plus"] = "Hatch Blessing+",
-    ["super-bubble"] = "Bubble Machine",
-    ["super-bubble-plus"] = "Bubble Machine+",
-    ["super-infinity"] = "Infinity Blessing",
-    ["super-infinity-plus"] = "Infinity Blessing+",
-    ["super-mythic"] = "Mythic Blessing",
-    ["super-mythic-plus"] = "Mythic Blessing+",
-    ["super-duplication"] = "Duplication",
-    ["super-duplication-plus"] = "Duplication+",
-    ["super-xl"] = "XL Luck",
-    ["super-xl-plus"] = "XL Luck+",
-    ["super-void"] = "Void Luck",
-    ["super-void-plus"] = "Void Luck+",
-    ["super-bubble-speed"] = "Faster Bubbling",
-    ["super-bubble-speed-plus"] = "Faster Bubbling+",
+    ["super-burst"] = "Burst Blessing", ["super-burst-plus"] = "Burst Blessing+",
+    ["super-shiny"] = "Shiny Blessing", ["super-shiny-plus"] = "Shiny Blessing+",
+    ["super-luck"] = "Luck Boost", ["super-luck-plus"] = "Luck Boost+",
+    ["super-speed"] = "Hatch Blessing", ["super-speed-plus"] = "Hatch Blessing+",
+    ["super-bubble"] = "Bubble Machine", ["super-bubble-plus"] = "Bubble Machine+",
+    ["super-infinity"] = "Infinity Blessing", ["super-infinity-plus"] = "Infinity Blessing+",
+    ["super-mythic"] = "Mythic Blessing", ["super-mythic-plus"] = "Mythic Blessing+",
+    ["super-duplication"] = "Duplication", ["super-duplication-plus"] = "Duplication+",
+    ["super-xl"] = "XL Luck", ["super-xl-plus"] = "XL Luck+",
+    ["super-void"] = "Void Luck", ["super-void-plus"] = "Void Luck+",
+    ["super-bubble-speed"] = "Faster Bubbling", ["super-bubble-speed-plus"] = "Faster Bubbling+",
 }
 
 local SL_IMAGES = {
@@ -292,9 +242,9 @@ local SL_IMAGES = {
     ["super-xl-plus"] = "https://bgsi.io/assets/images/SL/xl-luck-plus-1080.webp?v=20261019-sl11-final",
 }
 
-local function getEnchantImage(enchantId)
-    if not enchantId or enchantId == "" then return nil end
-    return SL_IMAGES[enchantId]
+local function getEnchantImage(id)
+    if not id or id == "" then return nil end
+    return SL_IMAGES[id]
 end
 
 local function getComboEnchantImage(id1, id2)
@@ -303,7 +253,7 @@ local function getComboEnchantImage(id1, id2)
 end
 
 -- ======================================
--- COLOR SCHEME
+-- COLORS
 -- ======================================
 local function getColorForPet(rarity, variant, isXL, origin)
     if isXL then
@@ -312,51 +262,42 @@ local function getColorForPet(rarity, variant, isXL, origin)
         if variant == "Mythic" then return 0x8B008B end
         if variant == "ShinyMythic" then return 0x006400 end
     end
-    
     if origin == "Bounty" and rarity == "Secret" then
         if variant == "Normal" then return 0xDC143C end
         if variant == "Shiny" then return 0xFFBF00 end
         if variant == "Mythic" then return 0xFF69B4 end
         if variant == "ShinyMythic" then return 0x50C878 end
     end
-    
-    if rarity == "Secret" then
-        return 0x808080
-    end
-    
+    if rarity == "Secret" then return 0x808080 end
     if rarity == "Celestial" then
         if variant == "Normal" then return 0x00BFFF end
         if variant == "Shiny" then return 0xFFFF00 end
         if variant == "Mythic" then return 0xFF00FF end
         if variant == "ShinyMythic" then return 0x00FF00 end
     end
-    
     if rarity == "Infinity" then
         if variant == "Normal" then return 0x000080 end
         if variant == "Shiny" then return 0xFFFF00 end
         if variant == "Mythic" then return 0xFF00FF end
         if variant == "ShinyMythic" then return 0x00FF00 end
     end
-    
     if rarity == "Void" then
         if variant == "Normal" then return 0x8A2BE2 end
         if variant == "Shiny" then return 0xFFFF00 end
         if variant == "Mythic" then return 0xFF00FF end
         if variant == "ShinyMythic" then return 0x00FF00 end
     end
-    
     if rarity == "Super Legendary" then
         if variant == "Normal" then return 0x1E90FF end
         if variant == "Shiny" then return 0xFFFF00 end
         if variant == "Mythic" then return 0xFF00FF end
         if variant == "ShinyMythic" then return 0x00FF00 end
     end
-    
     return 16777215
 end
 
 -- ======================================
--- DATA
+-- DATA MODULES
 -- ======================================
 local Pets = require(ReplicatedStorage.Shared.Data.Pets)
 local LocalData = require(ReplicatedStorage.Client.Framework.Services.LocalData)
@@ -414,9 +355,6 @@ local function getVariantText(v)
     else return "Normal" end
 end
 
--- ======================================
--- PET IMAGE (demand.gg)
--- ======================================
 local function getImage(petName, ex)
     local slug = petName:lower():gsub("%s+", "-"):gsub("[^%w%-]", "")
     local prefix = ""
@@ -432,17 +370,14 @@ local function getImage(petName, ex)
 end
 
 -- ======================================
--- BUFF TIME FOR EMBED (Bubble Shrine + Dreamer)
+-- BUFF TIMES (Bubble Shrine + Dreamer)
 -- ======================================
 local function formatBuffTime(seconds)
     if seconds <= 0 then return "0m" end
     local hours = math.floor(seconds / 3600)
     local minutes = math.floor((seconds % 3600) / 60)
-    if hours > 0 then
-        return hours .. "h " .. minutes .. "m"
-    else
-        return minutes .. "m"
-    end
+    if hours > 0 then return hours .. "h " .. minutes .. "m"
+    else return minutes .. "m" end
 end
 
 local function getBuffTimesForEmbed()
@@ -466,7 +401,7 @@ local function getBuffTimesForEmbed()
 end
 
 -- ======================================
--- DEBUG STATS (FIXED — strips default unicode emojis)
+-- DEBUG STATS (FIXED — regex match + strip default emojis)
 -- ======================================
 local function getDebugStats()
     local stats = {
@@ -481,18 +416,27 @@ local function getDebugStats()
     if playerGui then
         for _, obj in ipairs(playerGui:GetDescendants()) do
             if obj:IsA("TextLabel") then
-                local text = obj.Text
-                text = text:gsub("<[^>]+>", "")
-                -- Strip default unicode emojis from game text
-                text = text:gsub("🍀", ""):gsub("♾️", ""):gsub("❓", ""):gsub("⚡", ""):gsub("♾", "")
-                text = text:gsub("^%s+", ""):gsub("%s+$", "")
-                -- Rename "Secret/Infinity Luck" to "Secret Luck"
-                text = text:gsub("Secret/Infinity Luck", "Secret Luck")
+                local raw = obj.Text
+                local text = raw:gsub("<[^>]+>", "")
                 
-                if stats.TotalLuck == "N/A" and text:find("Lucky") then stats.TotalLuck = text end
-                if stats.InfinityLuck == "N/A" and text:find("Ultra Infinity Luck") then stats.InfinityLuck = text end
-                if stats.SecretLuck == "N/A" and text:find("Secret Luck") then stats.SecretLuck = text end
-                if stats.HatchSpeed == "N/A" and text:find("Hatch Speed") then stats.HatchSpeed = text end
+                -- Strip default unicode emojis
+                local clean = text:gsub("🍀", ""):gsub("♾️", ""):gsub("❓", ""):gsub("⚡", ""):gsub("♾", "")
+                clean = clean:gsub("^%s+", ""):gsub("%s+$", "")
+                clean = clean:gsub("Secret/Infinity Luck", "Secret Luck")
+                
+                -- Match by full pattern (requires number after label)
+                if stats.TotalLuck == "N/A" and clean:match("Lucky%s+[%+]?[%d,%.]+%%?") then
+                    stats.TotalLuck = clean
+                end
+                if stats.InfinityLuck == "N/A" and clean:match("Ultra Infinity Luck%s+[%d,%.]+x") then
+                    stats.InfinityLuck = clean
+                end
+                if stats.SecretLuck == "N/A" and clean:match("Secret Luck%s+[%d,%.]+x") then
+                    stats.SecretLuck = clean
+                end
+                if stats.HatchSpeed == "N/A" and clean:match("Hatch Speed%s+[%d,%.]+x?%%?") then
+                    stats.HatchSpeed = clean
+                end
             end
         end
     end
@@ -536,7 +480,7 @@ local function processRareEgg() if not rareEggProcessing then rareEggProcessing 
 local function processBounty() if not bountyProcessing then bountyProcessing = true task.spawn(function() sendToWebhook(bountyQueue, HATCH_WEBHOOK_URL) bountyProcessing = false end) end end
 
 -- ======================================
--- STUCK DETECTION + REJOIN
+-- STUCK + REJOIN
 -- ======================================
 local lastHatchesForStuck = 0
 local zeroHatchCount = 0
@@ -571,7 +515,6 @@ task.spawn(function()
         
         if hatchesInWindow == 0 then
             zeroHatchCount = zeroHatchCount + 1
-            
             if zeroHatchCount >= ZERO_WINDOW_THRESHOLD and not stuckNotified then
                 stuckNotified = true
                 isRejoining = true
@@ -597,9 +540,7 @@ task.spawn(function()
                 
                 task.spawn(function()
                     task.wait(5)
-                    pcall(function()
-                        TeleportService:Teleport(game.PlaceId, player)
-                    end)
+                    pcall(function() TeleportService:Teleport(game.PlaceId, player) end)
                 end)
             end
         else
@@ -611,7 +552,7 @@ task.spawn(function()
 end)
 
 -- ======================================
--- REGULAR ONLINE PING
+-- ONLINE PING
 -- ======================================
 local startTime = os.time()
 local lastPingTime = os.time()
@@ -714,7 +655,6 @@ local wasFullNotified = false
 task.spawn(function()
     while true do
         task.wait(3)
-
         local pg = player:FindFirstChild("PlayerGui")
         local sg = pg and pg:FindFirstChild("ScreenGui")
         local prompt = sg and sg:FindFirstChild("Prompt")
@@ -737,13 +677,11 @@ task.spawn(function()
 
                 if not wasFullNotified and not hasDigitalStorage then
                     wasFullNotified = true
-
                     if HATCH_WEBHOOK_URL ~= "" then
                         local pingMsg = ""
                         if DISCORD_USER_ID ~= "" then
                             pingMsg = "<@" .. DISCORD_USER_ID .. "> "
                         end
-
                         table.insert(hatchQueue, {
                             content = pingMsg,
                             allowed_mentions = {parse = {"users"}},
@@ -755,7 +693,6 @@ task.spawn(function()
                             }}
                         })
                         processHatch()
-
                         getgenv().ActivityStatus.current = "⚠️ Inventory Full!"
                         getgenv().ActivityStatus.trigger = true
                     end
@@ -842,14 +779,12 @@ task.spawn(function()
 end)
 
 -- ======================================
--- BOUNTY INFO SENDER
+-- BOUNTY
 -- ======================================
 local lastBountySent = nil
 
 local function getBountyInfo()
-    local ok, bounty = pcall(function()
-        return SecretBountyUtil:Get()
-    end)
+    local ok, bounty = pcall(function() return SecretBountyUtil:Get() end)
     if ok and bounty then
         return {
             name = bounty.Name or "Unknown",
@@ -874,9 +809,7 @@ local function getBountyTimeUntilReset()
                         local sGui = display:FindFirstChild("SurfaceGui")
                         if sGui then
                             local label = sGui:FindFirstChild("Label")
-                            if label then
-                                return label.Text
-                            end
+                            if label then return label.Text end
                         end
                     end
                 end
@@ -930,9 +863,7 @@ local function sendBountyWebhook(info)
     }
     
     local img = getBountyImage(info.name)
-    if img then
-        embed.thumbnail = { url = img }
-    end
+    if img then embed.thumbnail = { url = img } end
     
     table.insert(bountyQueue, { embeds = {embed} })
     processBounty()
@@ -940,7 +871,6 @@ end
 
 task.spawn(function()
     task.wait(3)
-    
     local initial = getBountyInfo()
     if initial then
         sendBountyWebhook(initial)
@@ -949,17 +879,14 @@ task.spawn(function()
     
     while true do
         task.wait(60)
-        
         local info = getBountyInfo()
         if info then
             local changed = (not lastBountySent) 
                 or (lastBountySent.name ~= info.name) 
                 or (lastBountySent.egg ~= info.egg)
-            
             if changed then
                 sendBountyWebhook(info)
                 lastBountySent = { name = info.name, egg = info.egg }
-                
                 getgenv().ActivityStatus.current = "Bounty updated: " .. info.name
                 getgenv().ActivityStatus.trigger = true
             end
@@ -1013,28 +940,21 @@ task.spawn(function()
                         
                         local origin = getPetOrigin(info)
                         
-                        if shouldSkipPet(origin, rarity) then
-                            continue
-                        end
+                        if shouldSkipPet(origin, rarity) then continue end
                         
                         local threshold = getThreshold()
                         local shouldSendPrivate = true
 
-                        if SKIP_PRIVATE_PETS[pet.Name] then
-                            shouldSendPrivate = false
-                        end
+                        if SKIP_PRIVATE_PETS[pet.Name] then shouldSendPrivate = false end
 
                         local isInfinity = (rarity == "Infinity")
 
                         if threshold and not isSuper and not isInfinity then
                             if not isOriginBypass(origin, rarity) then
                                 local isXLShinyMythicSecret = isXL and pet.Shiny and pet.Mythic and rarity == "Secret"
-                                
                                 if not isXLShinyMythicSecret then
                                     local oneInX = getOneInX(info and info.Chance)
-                                    if oneInX <= threshold then
-                                        shouldSendPrivate = false
-                                    end
+                                    if oneInX <= threshold then shouldSendPrivate = false end
                                 end
                             end
                         end
@@ -1058,11 +978,8 @@ task.spawn(function()
                             local displayStr = #displayEnchants > 0 and table.concat(displayEnchants, ", ") or "None"
 
                             local enchantImage = nil
-                            if #enchantNames == 1 then
-                                enchantImage = getEnchantImage(enchantNames[1])
-                            elseif #enchantNames == 2 then
-                                enchantImage = getComboEnchantImage(enchantNames[1], enchantNames[2])
-                            end
+                            if #enchantNames == 1 then enchantImage = getEnchantImage(enchantNames[1])
+                            elseif #enchantNames == 2 then enchantImage = getComboEnchantImage(enchantNames[1], enchantNames[2]) end
 
                             local variant = "Normal"
                             if pet.Shiny and pet.Mythic then variant = "Shiny Mythic"
@@ -1146,9 +1063,7 @@ task.spawn(function()
                                 if img then embed.thumbnail = {url = img} end
                                 
                                 local pingContent = nil
-                                if DISCORD_USER_ID ~= "" then
-                                    pingContent = "<@"..DISCORD_USER_ID..">"
-                                end
+                                if DISCORD_USER_ID ~= "" then pingContent = "<@"..DISCORD_USER_ID..">" end
                                 
                                 table.insert(hatchQueue, {
                                     content = pingContent,
