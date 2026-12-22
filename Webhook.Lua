@@ -185,7 +185,6 @@ end
 -- Only Infinity bypasses now
 -- ======================================
 local function isOriginBypass(origin, rarity)
-    -- Only Infinity bypasses threshold regardless of origin
     if rarity == "Infinity" then
         return true
     end
@@ -467,7 +466,7 @@ local function getBuffTimesForEmbed()
 end
 
 -- ======================================
--- DEBUG STATS
+-- DEBUG STATS (FIXED — strips default unicode emojis)
 -- ======================================
 local function getDebugStats()
     local stats = {
@@ -484,10 +483,16 @@ local function getDebugStats()
             if obj:IsA("TextLabel") then
                 local text = obj.Text
                 text = text:gsub("<[^>]+>", "")
-                if stats.TotalLuck == "N/A" and text:find("🍀 Lucky") then stats.TotalLuck = text end
-                if stats.InfinityLuck == "N/A" and text:find("♾️ Ultra Infinity Luck") then stats.InfinityLuck = text end
-                if stats.SecretLuck == "N/A" and text:find("❓ Secret/Infinity Luck") then stats.SecretLuck = text end
-                if stats.HatchSpeed == "N/A" and text:find("⚡ Hatch Speed") then stats.HatchSpeed = text end
+                -- Strip default unicode emojis from game text
+                text = text:gsub("🍀", ""):gsub("♾️", ""):gsub("❓", ""):gsub("⚡", ""):gsub("♾", "")
+                text = text:gsub("^%s+", ""):gsub("%s+$", "")
+                -- Rename "Secret/Infinity Luck" to "Secret Luck"
+                text = text:gsub("Secret/Infinity Luck", "Secret Luck")
+                
+                if stats.TotalLuck == "N/A" and text:find("Lucky") then stats.TotalLuck = text end
+                if stats.InfinityLuck == "N/A" and text:find("Ultra Infinity Luck") then stats.InfinityLuck = text end
+                if stats.SecretLuck == "N/A" and text:find("Secret Luck") then stats.SecretLuck = text end
+                if stats.HatchSpeed == "N/A" and text:find("Hatch Speed") then stats.HatchSpeed = text end
             end
         end
     end
@@ -963,7 +968,7 @@ task.spawn(function()
 end)
 
 -- ======================================
--- FULL INVENTORY SCANNER (with new decorations + rules)
+-- FULL INVENTORY SCANNER
 -- ======================================
 local knownPets = {}
 
@@ -1023,7 +1028,6 @@ task.spawn(function()
 
                         if threshold and not isSuper and not isInfinity then
                             if not isOriginBypass(origin, rarity) then
-                                -- Check XL Shiny Mythic Secret bypass exception
                                 local isXLShinyMythicSecret = isXL and pet.Shiny and pet.Mythic and rarity == "Secret"
                                 
                                 if not isXLShinyMythicSecret then
