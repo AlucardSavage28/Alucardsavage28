@@ -53,26 +53,34 @@ local EVENTS = {
     "Secret Event", "Infinity Event", "XL Event", "Super Palooza"
 }
 
--- Wheel Spin
 local wheelSpinEnabled = false
 local wheelSpinThread = nil
 local wheelSpinDelay = eventSettings.wheelSpinDelay or 3
 
--- ======================================
--- CHRISTMAS UPGRADES
--- ======================================
+-- Christmas Upgrades
 local CHRISTMAS_UPGRADES = {"Luck", "SecretLuck", "InfinityLuck"}
 local selectedChristmasUpgrades = eventSettings.selectedChristmasUpgrades or {}
 if type(selectedChristmasUpgrades) == "string" then selectedChristmasUpgrades = {selectedChristmasUpgrades} end
 local christmasUpgradeBuying = false
 local christmasUpgradeThread = nil
 
+-- Ice Rebirth Upgrades
+local ICE_UPGRADES = {"SecretLuck", "Luck", "InfinityLuck"}
+local selectedIceUpgrades = eventSettings.selectedIceUpgrades or {}
+if type(selectedIceUpgrades) == "string" then selectedIceUpgrades = {selectedIceUpgrades} end
+local iceUpgradeBuying = false
+local iceUpgradeThread = nil
+
 local rebirthShopBuying = false
 local rebirthShopThread = nil
 local eventShopBuying = false
 local eventShopThread = nil
+local iceShopBuying = false
+local iceShopThread = nil
 local halloweenRebirthAuto = false
 local halloweenRebirthThread = nil
+local iceRebirthAuto = false
+local iceRebirthThread = nil
 
 -- Dark Shop
 local darkShopBuying = false
@@ -91,7 +99,7 @@ local TARGET_BUFF_OPTIONS = {"Luck", "Shiny", "Mythic", "Secret", "Infinity"}
 local targetShrineBuff = eventSettings.targetShrineBuff or "Luck"
 
 -- ======================================
--- DYNAMIC SHOP SCANNER (Read from Data Module)
+-- DYNAMIC SHOP SCANNER
 -- ======================================
 local function getShopItems(shopKey)
     local items = {}
@@ -119,7 +127,7 @@ local function getShopItems(shopKey)
     return items
 end
 
--- CHRISTMAS GIFTSHOP (Replaces Rebirth Shop)
+-- Christmas Giftshop
 local currentRebirthShopItems = getShopItems("xmasgift-shop")
 if #currentRebirthShopItems == 0 then
     currentRebirthShopItems = {
@@ -133,7 +141,7 @@ end
 local selectedRebirthItems = eventSettings.selectedRebirthItems or {}
 if type(selectedRebirthItems) == "string" then selectedRebirthItems = {selectedRebirthItems} end
 
--- CANDYCANE SHOP (Replaces Event Shop)
+-- Candycane Shop
 local currentEventShopItems = getShopItems("xmas26-shop")
 if #currentEventShopItems == 0 then
     currentEventShopItems = {
@@ -145,6 +153,21 @@ if #currentEventShopItems == 0 then
 end
 local selectedShopItems = eventSettings.selectedShopItems or {}
 if type(selectedShopItems) == "string" then selectedShopItems = {selectedShopItems} end
+
+-- Ice Palace Shop
+local currentIceShopItems = getShopItems("icepalace-shop")
+if #currentIceShopItems == 0 then
+    currentIceShopItems = {
+        "Item1 | Lucky Lvl 7", "Item2 | Speed Lvl 7", "Item3 | Mythic Lvl 7",
+        "Item4 | Infinity Elixir x25", "Item5 | Secret Elixir x25", "Item6 | Ultra Infinity Elixir x25",
+        "Item7 | Purple Fragment", "Item8 | Rainbow Fragment", "Item9 | Shrine Ticket",
+        "Item10 | Aurora Elixir Lvl 4", "Item11 | Luck x3", "Item12 | Secret x3",
+        "Item13 | Bubbles x3", "Item14 | Aurora Infinity Elixir x5",
+        "Item15 | Super Ticket x10", "Item16 | Frozaken (XL)"
+    }
+end
+local selectedIceShopItems = eventSettings.selectedIceShopItems or {}
+if type(selectedIceShopItems) == "string" then selectedIceShopItems = {selectedIceShopItems} end
 
 -- ======================================
 -- EVENT BOARD READER
@@ -440,7 +463,7 @@ EventTab:Input({
 
 EventTab:Toggle({
     Title = "Auto Spin Event Wheel",
-    Desc = "Automatically spins the Thanksgiving Wheel",
+    Desc = "Automatically spins the Event Wheel",
     Value = eventSettings.autoWheelSpin or false,
     Callback = function(v)
         wheelSpinEnabled = v
@@ -518,12 +541,14 @@ EventTab:Toggle({
 })
 
 -- ======================================
--- UI - CHRISTMAS CHEST
+-- UI - CHRISTMAS CHEST (with Icy Chest added)
 -- ======================================
 EventTab:Section({ Title = "Christmas Chest" })
 
 local christmasChestClaiming = false
 local christmasChestThread = nil
+local icyChestClaiming = false
+local icyChestThread = nil
 
 EventTab:Toggle({
     Title = "Auto Claim Christmas Chest",
@@ -549,8 +574,32 @@ EventTab:Toggle({
     end,
 })
 
+EventTab:Toggle({
+    Title = "Auto Claim Icy Chest",
+    Desc = "Claims Icy Chest when cooldown is ready",
+    Value = eventSettings.autoClaimIcyChest or false,
+    Callback = function(v)
+        icyChestClaiming = v
+        eventSettings.autoClaimIcyChest = v
+        getgenv().HubSettings.event = eventSettings
+        saveHubSettings()
+        if v then
+            icyChestThread = task.spawn(function()
+                while icyChestClaiming do
+                    pcall(function()
+                        RE:FireServer("ClaimChest", "Icy Chest")
+                    end)
+                    task.wait(5)
+                end
+            end)
+        else
+            if icyChestThread then task.cancel(icyChestThread) end
+        end
+    end,
+})
+
 -- ======================================
--- UI - CHRISTMAS UPGRADES
+-- UI - CHRISTMAS UPGRADES (with Ice Rebirth Upgrades added)
 -- ======================================
 EventTab:Section({ Title = "Christmas Upgrades" })
 
@@ -594,6 +643,50 @@ EventTab:Toggle({
             end)
         else
             if christmasUpgradeThread then task.cancel(christmasUpgradeThread) end
+        end
+    end,
+})
+
+EventTab:Dropdown({
+    Title = "Select Ice Rebirth Upgrades (Multi-Select)",
+    Values = ICE_UPGRADES,
+    Value = selectedIceUpgrades,
+    Multi = true,
+    Callback = function(v)
+        if type(v) == "table" then
+            selectedIceUpgrades = v
+        else
+            selectedIceUpgrades = {v}
+        end
+        eventSettings.selectedIceUpgrades = selectedIceUpgrades
+        getgenv().HubSettings.event = eventSettings
+        saveHubSettings()
+    end,
+})
+
+EventTab:Toggle({
+    Title = "Auto Buy Ice Rebirth Upgrades",
+    Desc = "Buys the selected Ice Rebirth upgrades continuously",
+    Value = eventSettings.autoBuyIceUpgrades or false,
+    Callback = function(v)
+        iceUpgradeBuying = v
+        eventSettings.autoBuyIceUpgrades = v
+        getgenv().HubSettings.event = eventSettings
+        saveHubSettings()
+        if v then
+            iceUpgradeThread = task.spawn(function()
+                while iceUpgradeBuying do
+                    for _, upgrade in ipairs(selectedIceUpgrades) do
+                        if not iceUpgradeBuying then break end
+                        local value = type(upgrade) == "table" and upgrade[1] or upgrade
+                        pcall(function() RE:FireServer("BuyIceRebirthUpgrade", value) end)
+                        task.wait(0.5)
+                    end
+                    task.wait(5)
+                end
+            end)
+        else
+            if iceUpgradeThread then task.cancel(iceUpgradeThread) end
         end
     end,
 })
@@ -750,7 +843,6 @@ local function doHatch(challenge, eggName)
     local hit100 = false
     local overkillTimer = 0
     
-    -- HARDCODED SPAM E THREAD (Matches Eggs.lua exactly)
     local spamEThread = task.spawn(function()
         while cpEnabled do
             if hit100 and (os.clock() - overkillTimer >= 5) then break end
@@ -804,9 +896,6 @@ local function doChallenge(challenge)
     else return false end
 end
 
--- ================================================
--- AUTO CLAIM & RESET LOGIC
--- ================================================
 local function claimAllRewards()
     pcall(function() RE:FireServer("ChallengePassClaimReward") end)
     
@@ -1006,12 +1095,12 @@ EventTab:Toggle({
 })
 
 -- ======================================
--- UI - EVENT SHOP (Candycane Shop)
+-- UI - EVENT SHOP (Candycane + Ice Palace)
 -- ======================================
 EventTab:Section({ Title = "Event Shop" })
 
 local eventShopDropdown = EventTab:Dropdown({
-    Title = "Select Items (Multi-Select)",
+    Title = "Select Items (Candycane - Multi-Select)",
     Values = currentEventShopItems,
     Value = selectedShopItems,
     Multi = true,
@@ -1047,8 +1136,8 @@ EventTab:Button({
 })
 
 EventTab:Toggle({
-    Title = "Auto Buy Selected Items",
-    Desc = "Buys the selected Event shop items continuously",
+    Title = "Auto Buy Selected Items (Candycane)",
+    Desc = "Buys the selected Candycane shop items continuously",
     Value = eventSettings.autoBuyShop or false,
     Callback = function(v)
         eventShopBuying = v
@@ -1079,6 +1168,77 @@ EventTab:Toggle({
     end,
 })
 
+local iceShopDropdown = EventTab:Dropdown({
+    Title = "Select Items (Ice Palace - Multi-Select)",
+    Values = currentIceShopItems,
+    Value = selectedIceShopItems,
+    Multi = true,
+    Callback = function(v)
+        if type(v) == "table" then
+            selectedIceShopItems = v
+        else
+            selectedIceShopItems = {v}
+        end
+        eventSettings.selectedIceShopItems = selectedIceShopItems
+        getgenv().HubSettings.event = eventSettings
+        saveHubSettings()
+    end,
+})
+
+EventTab:Button({
+    Title = "Re Scan Ice Palace Shop",
+    Desc = "Refreshes the list of Ice Palace items",
+    Callback = function()
+        currentIceShopItems = getShopItems("icepalace-shop")
+        if #currentIceShopItems == 0 then
+            currentIceShopItems = {
+                "Item1 | Lucky Lvl 7", "Item2 | Speed Lvl 7", "Item3 | Mythic Lvl 7",
+                "Item4 | Infinity Elixir x25", "Item5 | Secret Elixir x25", "Item6 | Ultra Infinity Elixir x25",
+                "Item7 | Purple Fragment", "Item8 | Rainbow Fragment", "Item9 | Shrine Ticket",
+                "Item10 | Aurora Elixir Lvl 4", "Item11 | Luck x3", "Item12 | Secret x3",
+                "Item13 | Bubbles x3", "Item14 | Aurora Infinity Elixir x5",
+                "Item15 | Super Ticket x10", "Item16 | Frozaken (XL)"
+            }
+        end
+        for i = #iceShopDropdown.Values, 1, -1 do iceShopDropdown.Values[i] = nil end
+        for _, v in ipairs(currentIceShopItems) do table.insert(iceShopDropdown.Values, v) end
+        pcall(function() iceShopDropdown:Select(iceShopDropdown.Value) end)
+    end,
+})
+
+EventTab:Toggle({
+    Title = "Auto Buy Selected Items (Ice Palace)",
+    Desc = "Buys the selected Ice Palace shop items continuously",
+    Value = eventSettings.autoBuyIceShop or false,
+    Callback = function(v)
+        iceShopBuying = v
+        eventSettings.autoBuyIceShop = v
+        getgenv().HubSettings.event = eventSettings
+        saveHubSettings()
+        if v then
+            iceShopThread = task.spawn(function()
+                while iceShopBuying do
+                    for _, item in ipairs(selectedIceShopItems) do
+                        if not iceShopBuying then break end
+                        local value = type(item) == "table" and item[1] or item
+                        local slotIndex = nil
+                        local slotStr = value:match("Item(%d+)")
+                        if slotStr then slotIndex = tonumber(slotStr) end
+                        
+                        if slotIndex then
+                            pcall(function() RE:FireServer("BuyShopItem", "icepalace-shop", slotIndex, true) end)
+                            task.wait(0.5)
+                        end
+                    end
+                    task.wait(5)
+                end
+            end)
+        else
+            if iceShopThread then task.cancel(iceShopThread) end
+        end
+    end,
+})
+
 -- ======================================
 -- UI - EVENT REWARD/TRACK
 -- ======================================
@@ -1099,8 +1259,6 @@ EventTab:Toggle({
         if v then
             eventRewardThread = task.spawn(function()
                 while eventRewardClaiming do
-                    local data = LocalData:Get()
-                    -- Spam claim for Tiers 1 to 75
                     for tier = 1, 75 do
                         if not eventRewardClaiming then break end
                         pcall(function()
@@ -1113,6 +1271,137 @@ EventTab:Toggle({
             end)
         else
             if eventRewardThread then task.cancel(eventRewardThread) end
+        end
+    end,
+})
+
+-- ======================================
+-- UI - SECRET SANTA
+-- ======================================
+EventTab:Section({ Title = "Secret Santa" })
+
+local santaTrackClaiming = false
+local santaTrackThread = nil
+local santaIncentiveClaiming = false
+local santaIncentiveThread = nil
+local santaGiftClaiming = false
+local santaGiftThread = nil
+
+EventTab:Toggle({
+    Title = "Auto Claim Santa Track",
+    Desc = "Claims Secret Santa Track rewards (1-15)",
+    Value = eventSettings.autoSantaTrack or false,
+    Callback = function(v)
+        santaTrackClaiming = v
+        eventSettings.autoSantaTrack = v
+        getgenv().HubSettings.event = eventSettings
+        saveHubSettings()
+        if v then
+            santaTrackThread = task.spawn(function()
+                while santaTrackClaiming do
+                    for tier = 1, 15 do
+                        if not santaTrackClaiming then break end
+                        pcall(function()
+                            RE:FireServer("ClaimSecretSantaTrack", tier)
+                        end)
+                        task.wait(0.15)
+                    end
+                    task.wait(5)
+                end
+            end)
+        else
+            if santaTrackThread then task.cancel(santaTrackThread) end
+        end
+    end,
+})
+
+EventTab:Toggle({
+    Title = "Auto Claim Santa Incentive",
+    Desc = "Claims Secret Santa Incentive rewards (1-10)",
+    Value = eventSettings.autoSantaIncentive or false,
+    Callback = function(v)
+        santaIncentiveClaiming = v
+        eventSettings.autoSantaIncentive = v
+        getgenv().HubSettings.event = eventSettings
+        saveHubSettings()
+        if v then
+            santaIncentiveThread = task.spawn(function()
+                while santaIncentiveClaiming do
+                    for tier = 1, 10 do
+                        if not santaIncentiveClaiming then break end
+                        pcall(function()
+                            RE:FireServer("ClaimSecretSantaIncentive", tier)
+                        end)
+                        task.wait(0.15)
+                    end
+                    task.wait(5)
+                end
+            end)
+        else
+            if santaIncentiveThread then task.cancel(santaIncentiveThread) end
+        end
+    end,
+})
+
+EventTab:Paragraph({
+    Title = "⚠️ Santa Gifts Note",
+    Desc = "Background auto-claim opens SecretSanta UI briefly, clicks all Claim buttons, then closes it. Runs every 60s.",
+})
+
+EventTab:Toggle({
+    Title = "Auto Claim Santa Gifts (Background)",
+    Desc = "Claims both player gifts and studio incentive gifts in background",
+    Value = eventSettings.autoSantaGifts or false,
+    Callback = function(v)
+        santaGiftClaiming = v
+        eventSettings.autoSantaGifts = v
+        getgenv().HubSettings.event = eventSettings
+        saveHubSettings()
+        if v then
+            santaGiftThread = task.spawn(function()
+                while santaGiftClaiming do
+                    local pg = player:FindFirstChild("PlayerGui")
+                    local sg = pg and pg:FindFirstChild("ScreenGui")
+                    local santa = sg and sg:FindFirstChild("SecretSanta")
+                    
+                    if santa then
+                        local wasVisible = santa.Visible
+                        
+                        if not wasVisible then
+                            pcall(function() santa.Visible = true end)
+                            task.wait(0.4)
+                        end
+                        
+                        local list = santa.Frame and santa.Frame:FindFirstChild("Content")
+                            and santa.Frame.Content:FindFirstChild("Inbox")
+                            and santa.Frame.Content.Inbox:FindFirstChild("List")
+                        
+                        if list then
+                            for _, child in ipairs(list:GetChildren()) do
+                                if child:IsA("Frame") and (child.Name == "Template" or child.Name == "IncentiveTemplate") then
+                                    local rewards = child:FindFirstChild("Content")
+                                        and child.Content:FindFirstChild("Rewards")
+                                    local claim = rewards and rewards:FindFirstChild("Claim")
+                                    local button = claim and claim:FindFirstChild("Button")
+                                    
+                                    if button and button:IsA("ImageButton") then
+                                        pcall(function() firesignal(button.Activated) end)
+                                        task.wait(0.15)
+                                    end
+                                end
+                            end
+                        end
+                        
+                        if not wasVisible then
+                            pcall(function() santa.Visible = false end)
+                        end
+                    end
+                    
+                    task.wait(60)
+                end
+            end)
+        else
+            if santaGiftThread then task.cancel(santaGiftThread) end
         end
     end,
 })
@@ -1345,7 +1634,7 @@ EventTab:Toggle({
 })
 
 -- ======================================
--- UI - HALLOWEEN REBIRTH
+-- UI - HALLOWEEN REBIRTH (with Ice Rebirth added)
 -- ======================================
 EventTab:Section({ Title = "Halloween Rebirth" })
 
@@ -1403,6 +1692,62 @@ EventTab:Toggle({
             end)
         else
             if halloweenRebirthThread then task.cancel(halloweenRebirthThread) end
+        end
+    end,
+})
+
+EventTab:Toggle({
+    Title = "Auto Ice Rebirth",
+    Desc = "Rebirths when Ice Rebirth progress is full",
+    Value = eventSettings.autoIceRebirth or false,
+    Callback = function(v)
+        iceRebirthAuto = v
+        eventSettings.autoIceRebirth = v
+        getgenv().HubSettings.event = eventSettings
+        saveHubSettings()
+        if v then
+            iceRebirthThread = task.spawn(function()
+                while iceRebirthAuto do
+                    local playerGui = player:FindFirstChild("PlayerGui")
+                    local sg = playerGui and playerGui:FindFirstChild("ScreenGui")
+                    local ice = sg and sg:FindFirstChild("IceRebirth")
+                    
+                    if ice then
+                        local ok, progressLabel = pcall(function()
+                            return ice.Frame.Inner.Frame.Progress.Info.Label
+                        end)
+                        
+                        if ok and progressLabel and progressLabel.Text then
+                            local currStr, maxStr = progressLabel.Text:match("([%d,]+)%s*/%s*([%d,]+)")
+                            if currStr and maxStr then
+                                local current = tonumber(currStr:gsub(",", ""))
+                                local max = tonumber(maxStr:gsub(",", ""))
+                                
+                                if current and max and current >= max then
+                                    local rebirthBtn = ice.Frame
+                                        and ice.Frame:FindFirstChild("Inner")
+                                        and ice.Frame.Inner:FindFirstChild("Frame")
+                                        and ice.Frame.Inner.Frame:FindFirstChild("Buttons")
+                                        and ice.Frame.Inner.Frame.Buttons:FindFirstChild("Rebirth")
+                                        and ice.Frame.Inner.Frame.Buttons.Rebirth:FindFirstChild("Button")
+                                    
+                                    if rebirthBtn and (rebirthBtn:IsA("TextButton") or rebirthBtn:IsA("ImageButton")) then
+                                        pcall(function() firesignal(rebirthBtn.Activated) end)
+                                    else
+                                        pcall(function()
+                                            RE:FireServer("IceRebirth")
+                                        end)
+                                    end
+                                    task.wait(3)
+                                end
+                            end
+                        end
+                    end
+                    task.wait(2)
+                end
+            end)
+        else
+            if iceRebirthThread then task.cancel(iceRebirthThread) end
         end
     end,
 })
@@ -1565,6 +1910,16 @@ task.spawn(function()
         end)
     end
     
+    if eventSettings.autoClaimIcyChest then
+        icyChestClaiming = true
+        icyChestThread = task.spawn(function()
+            while icyChestClaiming do
+                pcall(function() RE:FireServer("ClaimChest", "Icy Chest") end)
+                task.wait(5)
+            end
+        end)
+    end
+    
     if eventSettings.autoBuyChristmasUpgrades then
         christmasUpgradeBuying = true
         christmasUpgradeThread = task.spawn(function()
@@ -1573,6 +1928,21 @@ task.spawn(function()
                     if not christmasUpgradeBuying then break end
                     local value = type(upgrade) == "table" and upgrade[1] or upgrade
                     pcall(function() RE:FireServer("BuyChristmas26Upgrade", value) end)
+                    task.wait(0.5)
+                end
+                task.wait(5)
+            end
+        end)
+    end
+
+    if eventSettings.autoBuyIceUpgrades then
+        iceUpgradeBuying = true
+        iceUpgradeThread = task.spawn(function()
+            while iceUpgradeBuying do
+                for _, upgrade in ipairs(selectedIceUpgrades) do
+                    if not iceUpgradeBuying then break end
+                    local value = type(upgrade) == "table" and upgrade[1] or upgrade
+                    pcall(function() RE:FireServer("BuyIceRebirthUpgrade", value) end)
                     task.wait(0.5)
                 end
                 task.wait(5)
@@ -1621,6 +1991,27 @@ task.spawn(function()
             end
         end)
     end
+
+    if eventSettings.autoBuyIceShop then
+        iceShopBuying = true
+        iceShopThread = task.spawn(function()
+            while iceShopBuying do
+                for _, item in ipairs(selectedIceShopItems) do
+                    if not iceShopBuying then break end
+                    local value = type(item) == "table" and item[1] or item
+                    local slotIndex = nil
+                    local slotStr = value:match("Item(%d+)")
+                    if slotStr then slotIndex = tonumber(slotStr) end
+                    
+                    if slotIndex then
+                        pcall(function() RE:FireServer("BuyShopItem", "icepalace-shop", slotIndex, true) end)
+                        task.wait(0.5)
+                    end
+                end
+                task.wait(5)
+            end
+        end)
+    end
     
     if eventSettings.autoEventTrack then
         eventRewardClaiming = true
@@ -1634,6 +2025,84 @@ task.spawn(function()
                     task.wait(0.1)
                 end
                 task.wait(5)
+            end
+        end)
+    end
+
+    if eventSettings.autoSantaTrack then
+        santaTrackClaiming = true
+        santaTrackThread = task.spawn(function()
+            while santaTrackClaiming do
+                for tier = 1, 15 do
+                    if not santaTrackClaiming then break end
+                    pcall(function()
+                        RE:FireServer("ClaimSecretSantaTrack", tier)
+                    end)
+                    task.wait(0.15)
+                end
+                task.wait(5)
+            end
+        end)
+    end
+
+    if eventSettings.autoSantaIncentive then
+        santaIncentiveClaiming = true
+        santaIncentiveThread = task.spawn(function()
+            while santaIncentiveClaiming do
+                for tier = 1, 10 do
+                    if not santaIncentiveClaiming then break end
+                    pcall(function()
+                        RE:FireServer("ClaimSecretSantaIncentive", tier)
+                    end)
+                    task.wait(0.15)
+                end
+                task.wait(5)
+            end
+        end)
+    end
+
+    if eventSettings.autoSantaGifts then
+        santaGiftClaiming = true
+        santaGiftThread = task.spawn(function()
+            while santaGiftClaiming do
+                local pg = player:FindFirstChild("PlayerGui")
+                local sg = pg and pg:FindFirstChild("ScreenGui")
+                local santa = sg and sg:FindFirstChild("SecretSanta")
+                
+                if santa then
+                    local wasVisible = santa.Visible
+                    
+                    if not wasVisible then
+                        pcall(function() santa.Visible = true end)
+                        task.wait(0.4)
+                    end
+                    
+                    local list = santa.Frame and santa.Frame:FindFirstChild("Content")
+                        and santa.Frame.Content:FindFirstChild("Inbox")
+                        and santa.Frame.Content.Inbox:FindFirstChild("List")
+                    
+                    if list then
+                        for _, child in ipairs(list:GetChildren()) do
+                            if child:IsA("Frame") and (child.Name == "Template" or child.Name == "IncentiveTemplate") then
+                                local rewards = child:FindFirstChild("Content")
+                                    and child.Content:FindFirstChild("Rewards")
+                                local claim = rewards and rewards:FindFirstChild("Claim")
+                                local button = claim and claim:FindFirstChild("Button")
+                                
+                                if button and button:IsA("ImageButton") then
+                                    pcall(function() firesignal(button.Activated) end)
+                                    task.wait(0.15)
+                                end
+                            end
+                        end
+                    end
+                    
+                    if not wasVisible then
+                        pcall(function() santa.Visible = false end)
+                    end
+                end
+                
+                task.wait(60)
             end
         end)
     end
@@ -1741,6 +2210,44 @@ task.spawn(function()
                                     pcall(function() firesignal(rebirthBtn.Activated) end)
                                 else
                                     pcall(function() RE:FireServer("Halloween Rebirth") end)
+                                end
+                                task.wait(3)
+                            end
+                        end
+                    end
+                end
+                task.wait(2)
+            end
+        end)
+    end
+
+    if eventSettings.autoIceRebirth then
+        iceRebirthAuto = true
+        iceRebirthThread = task.spawn(function()
+            while iceRebirthAuto do
+                local playerGui = player:FindFirstChild("PlayerGui")
+                local sg = playerGui and playerGui:FindFirstChild("ScreenGui")
+                local ice = sg and sg:FindFirstChild("IceRebirth")
+                if ice then
+                    local ok, progressLabel = pcall(function()
+                        return ice.Frame.Inner.Frame.Progress.Info.Label
+                    end)
+                    if ok and progressLabel and progressLabel.Text then
+                        local currStr, maxStr = progressLabel.Text:match("([%d,]+)%s*/%s*([%d,]+)")
+                        if currStr and maxStr then
+                            local current = tonumber(currStr:gsub(",", ""))
+                            local max = tonumber(maxStr:gsub(",", ""))
+                            if current and max and current >= max then
+                                local rebirthBtn = ice.Frame
+                                    and ice.Frame:FindFirstChild("Inner")
+                                    and ice.Frame.Inner:FindFirstChild("Frame")
+                                    and ice.Frame.Inner.Frame:FindFirstChild("Buttons")
+                                    and ice.Frame.Inner.Frame.Buttons:FindFirstChild("Rebirth")
+                                    and ice.Frame.Inner.Frame.Buttons.Rebirth:FindFirstChild("Button")
+                                if rebirthBtn and (rebirthBtn:IsA("TextButton") or rebirthBtn:IsA("ImageButton")) then
+                                    pcall(function() firesignal(rebirthBtn.Activated) end)
+                                else
+                                    pcall(function() RE:FireServer("IceRebirth") end)
                                 end
                                 task.wait(3)
                             end
