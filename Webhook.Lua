@@ -42,6 +42,27 @@ if not request then
 end
 
 -- ======================================
+-- EMOJI CONSTANTS
+-- ======================================
+local EMOJI = {
+    left_pet_info = "<:left_pet_info:1584779333753508084>",
+    Egg_Hatched = "<:Egg_Hatched:1584779226505154695>",
+    Coins = "<:Coins:1584779148843290674>",
+    username = "<:username:1584778918785712208>",
+    Left_You_just_Hatched = "<:Left_COngrats_you_just_hatched:1584797736564433076>",
+    Gems = "<:Gems:1584778982736269342>",
+    Pet_Chance = "<:Pet_Chance:1584783622840385586>",
+    Hatch_Speed = "<:Hatch_Speed:1584784182658207905>",
+    Total_Luck = "<:Total_Luck:1584789599715065877>",
+    Exist_ount_pet_info = "<:Exist_ount_pet_info:1584789706430877797>",
+    Secret_Luck = "<:Secret_Luck:1584790016737939517>",
+    pet_ORIGIN = "<:pet_ORIGIN:1584792711859544207>",
+    Ultra_legedanry_enchant = "<:Ultra_legedanry_enchant:1584793108715933736>",
+    Buff_TIme = "<:Buff_TIme:1584793731977060422>",
+    Infinity_Luck = "<:1797915229541:1584796189671555172>",
+}
+
+-- ======================================
 -- SETTINGS
 -- ======================================
 local hideUsername = settings.webhook.hideUsername or false
@@ -159,27 +180,15 @@ local function getPetOrigin(info)
     return "Unknown"
 end
 
+-- ======================================
+-- ORIGIN BYPASS (UPDATED)
+-- Only Infinity bypasses now
+-- ======================================
 local function isOriginBypass(origin, rarity)
-    if origin == "Rebirth Machine" and (rarity == "Celestial" or rarity == "Infinity") then
+    -- Only Infinity bypasses threshold regardless of origin
+    if rarity == "Infinity" then
         return true
     end
-    
-    if origin == "Bounty" then
-        return true
-    end
-    
-    if origin == "Season Pass" and (rarity == "Celestial" or rarity == "Infinity" or rarity == "Void") then
-        return true
-    end
-    
-    if origin == "Competitive" then
-        return true
-    end
-    
-    if origin == "Leaderboard" then
-        return true
-    end
-    
     return false
 end
 
@@ -290,7 +299,6 @@ local function getEnchantImage(enchantId)
 end
 
 local function getComboEnchantImage(id1, id2)
-    -- Option 1: Use the first enchant's image as requested
     if not id1 then return nil end
     return getEnchantImage(id1)
 end
@@ -425,79 +433,37 @@ local function getImage(petName, ex)
 end
 
 -- ======================================
--- ADVANCED BUFF SCANNER
+-- BUFF TIME FOR EMBED (Bubble Shrine + Dreamer)
 -- ======================================
-local function getBuffTimesForEmbed()
-    local BLACKLIST = {
-        ["GoldRush"] = true,
-        ["FragmentBuffs"] = true,
-        ["MilestoneBuff"] = true,
-        ["Friendship"] = true,
-        ["Shiny"] = true,
-        ["Coins"] = true,
-    }
-
-    local pg = player:FindFirstChild("PlayerGui")
-    local sg = pg and pg:FindFirstChild("ScreenGui")
-    local buffs = sg and sg:FindFirstChild("Buffs")
-    local clip = buffs and buffs:FindFirstChild("Clip")
-    local items = clip and clip:FindFirstChild("Items")
-    
-    if not items then return "No active buffs" end
-
-    local lines = {}
-    
-    for _, frame in ipairs(items:GetChildren()) do
-        if frame:IsA("Frame") then
-            local internalName = frame.Name
-            
-            if not BLACKLIST[internalName] then
-                local btn = frame:FindFirstChild("Button")
-                local lblText = ""
-                if btn then
-                    local lbl = btn:FindFirstChild("Label")
-                    if lbl and lbl:IsA("TextLabel") then
-                        lblText = lbl.Text
-                    end
-                end
-                
-                -- Skip 5-min Lucky
-                local isShortLucky = (internalName == "Lucky" and lblText:find(":%d%d$") ~= nil)
-                
-                if not isShortLucky then
-                    local displayName = internalName
-                    local levelText = ""
-                    local timerText = lblText
-                    
-                    -- Get proper name from data
-                    local info = BuffsData[internalName]
-                    if info and info.DisplayName then
-                        displayName = info.DisplayName
-                    elseif internalName == "Bubbles" then
-                        displayName = "Bubble Fragment"
-                    end
-                    
-                    -- Get Level
-                    if btn then
-                        local lvl = btn:FindFirstChild("Level")
-                        if lvl and lvl:IsA("TextLabel") and lvl.Text ~= "" then 
-                            levelText = " (Lvl " .. lvl.Text .. ")"
-                        end
-                        
-                        local amt = btn:FindFirstChild("Amount")
-                        if amt and amt:IsA("TextLabel") and timerText == "" then
-                            timerText = amt.Text
-                        end
-                    end
-                    
-                    table.insert(lines, displayName .. levelText .. ": " .. timerText)
-                end
-            end
-        end
+local function formatBuffTime(seconds)
+    if seconds <= 0 then return "0m" end
+    local hours = math.floor(seconds / 3600)
+    local minutes = math.floor((seconds % 3600) / 60)
+    if hours > 0 then
+        return hours .. "h " .. minutes .. "m"
+    else
+        return minutes .. "m"
     end
+end
 
-    if #lines == 0 then return "No active buffs" end
-    return table.concat(lines, "\n")
+local function getBuffTimesForEmbed()
+    local data = LocalData:Get()
+    if not data then return "Bubble: N/A\nDreamer: N/A" end
+    
+    local bubbleTime = "N/A"
+    local dreamerTime = "N/A"
+    
+    if data.BubbleShrine and data.BubbleShrine.ShrineBlessingEndTime then
+        local remaining = data.BubbleShrine.ShrineBlessingEndTime - os.time()
+        bubbleTime = remaining > 0 and formatBuffTime(remaining) or "Expired"
+    end
+    
+    if data.DreamerShrine and data.DreamerShrine.ShrineBlessingEndTime then
+        local remaining = data.DreamerShrine.ShrineBlessingEndTime - os.time()
+        dreamerTime = remaining > 0 and formatBuffTime(remaining) or "Expired"
+    end
+    
+    return "Bubble: " .. bubbleTime .. "\nDreamer: " .. dreamerTime
 end
 
 -- ======================================
@@ -997,7 +963,7 @@ task.spawn(function()
 end)
 
 -- ======================================
--- FULL INVENTORY SCANNER
+-- FULL INVENTORY SCANNER (with new decorations + rules)
 -- ======================================
 local knownPets = {}
 
@@ -1053,19 +1019,24 @@ task.spawn(function()
                             shouldSendPrivate = false
                         end
 
-                        local isInfinityOrVoid = (rarity == "Infinity" or rarity == "Void")
+                        local isInfinity = (rarity == "Infinity")
 
-                        if threshold and not isSuper and not isXL and not isInfinityOrVoid then
+                        if threshold and not isSuper and not isInfinity then
                             if not isOriginBypass(origin, rarity) then
-                                local oneInX = getOneInX(info and info.Chance)
-                                if oneInX <= threshold then
-                                    shouldSendPrivate = false
+                                -- Check XL Shiny Mythic Secret bypass exception
+                                local isXLShinyMythicSecret = isXL and pet.Shiny and pet.Mythic and rarity == "Secret"
+                                
+                                if not isXLShinyMythicSecret then
+                                    local oneInX = getOneInX(info and info.Chance)
+                                    if oneInX <= threshold then
+                                        shouldSendPrivate = false
+                                    end
                                 end
                             end
                         end
                         
                         local debugStats = getDebugStats()
-                        local statsStr = debugStats.TotalLuck .. "\n" .. debugStats.InfinityLuck .. "\n" .. debugStats.SecretLuck .. "\n" .. debugStats.HatchSpeed
+                        local statsStr = EMOJI.Total_Luck .. " " .. debugStats.TotalLuck .. "\n" .. EMOJI.Infinity_Luck .. " " .. debugStats.InfinityLuck .. "\n" .. EMOJI.Secret_Luck .. " " .. debugStats.SecretLuck .. "\n" .. EMOJI.Hatch_Speed .. " " .. debugStats.HatchSpeed
                         local buffStr = getBuffTimesForEmbed()
                         
                         if isSuper then
@@ -1099,13 +1070,13 @@ task.spawn(function()
                             
                             if shouldSendPrivate then
                                 local embed = {
-                                    title = "Congrats You Hatched A "..variant.." Super Legendary "..pet.Name.."!",
+                                    title = EMOJI.Left_You_just_Hatched .. " **Congrats You Hatched A " .. variant .. " Super Legendary " .. pet.Name .. "!**",
                                     color = 0x1E90FF,
                                     fields = {
-                                        {name = "* User Info", value = "Name : "..displayName.."\nCoin : "..coins.."\nGems : "..gems, inline = false},
-                                        {name = "Ultra Legendary Enchant", value = displayStr, inline = false},
-                                        {name = "Stats", value = statsStr, inline = false},
-                                        {name = "Buff Time Left", value = buffStr, inline = false}
+                                        {name = "**User Info**", value = EMOJI.username .. " **Name** : " .. displayName .. "\n" .. EMOJI.Coins .. " **Coin** : " .. coins .. "\n" .. EMOJI.Gems .. " **Gems** : " .. gems, inline = false},
+                                        {name = EMOJI.Ultra_legedanry_enchant .. " **Ultra Legendary Enchant**", value = displayStr, inline = false},
+                                        {name = "**Stats**", value = statsStr, inline = false},
+                                        {name = EMOJI.Buff_TIme .. " **Buff Time Left**", value = buffStr, inline = false}
                                     },
                                     footer = {text = "Renoa The Finest has Blessed You! * "..os.date("%Y-%m-%d %H:%M:%S")}
                                 }
@@ -1123,12 +1094,12 @@ task.spawn(function()
                             end
                             
                             local publicEmbed = {
-                                title = "Congrats You Hatched A "..variant.." Super Legendary "..pet.Name.."!",
+                                title = EMOJI.Left_You_just_Hatched .. " **Congrats You Hatched A " .. variant .. " Super Legendary " .. pet.Name .. "!**",
                                 color = 0x1E90FF,
                                 fields = {
-                                    {name = "* User Info", value = "Name : Hidden", inline = false},
-                                    {name = "Ultra Legendary Enchant", value = displayStr, inline = false},
-                                    {name = "Stats", value = statsStr, inline = false}
+                                    {name = "**User Info**", value = EMOJI.username .. " **Name** : Hidden", inline = false},
+                                    {name = EMOJI.Ultra_legedanry_enchant .. " **Ultra Legendary Enchant**", value = displayStr, inline = false},
+                                    {name = "**Stats**", value = statsStr, inline = false}
                                 },
                                 footer = {text = "Renoa The Finest has Blessed You! * "..os.date("%Y-%m-%d %H:%M:%S")}
                             }
@@ -1158,13 +1129,13 @@ task.spawn(function()
                             
                             if shouldSendPrivate then
                                 local embed = {
-                                    title = "Congrats You Hatched A "..variant.." "..displayRarity.." "..pet.Name.."!",
+                                    title = EMOJI.Left_You_just_Hatched .. " **Congrats You Hatched A " .. variant .. " " .. displayRarity .. " " .. pet.Name .. "!**",
                                     color = color,
                                     fields = {
-                                        {name = "* User Info", value = "Name : "..displayName.."\nCoin : "..coins.."\nGems : "..gems.."\nEgg Hatched : "..opened, inline = false},
-                                        {name = "Pet Info", value = "Chance : "..chance.."\nExist : "..existStr.."\nOrigin : "..origin, inline = false},
-                                        {name = "Stats", value = statsStr, inline = false},
-                                        {name = "Buff Time Left", value = buffStr, inline = false}
+                                        {name = "**User Info**", value = EMOJI.username .. " **Name** : " .. displayName .. "\n" .. EMOJI.Coins .. " **Coin** : " .. coins .. "\n" .. EMOJI.Gems .. " **Gems** : " .. gems .. "\n" .. EMOJI.Egg_Hatched .. " **Egg Hatched** : " .. opened, inline = false},
+                                        {name = EMOJI.left_pet_info .. " **Pet Info**", value = EMOJI.Pet_Chance .. " **Chance** : " .. chance .. "\n" .. EMOJI.Exist_ount_pet_info .. " **Exist** : " .. existStr .. "\n" .. EMOJI.pet_ORIGIN .. " **Origin** : " .. origin, inline = false},
+                                        {name = "**Stats**", value = statsStr, inline = false},
+                                        {name = EMOJI.Buff_TIme .. " **Buff Time Left**", value = buffStr, inline = false}
                                     },
                                     footer = {text = "Renoa The Finest has Blessed You! * "..os.date("%Y-%m-%d %H:%M:%S")}
                                 }
@@ -1184,12 +1155,12 @@ task.spawn(function()
                             end
                             
                             local publicEmbed = {
-                                title = "Congrats You Hatched A "..variant.." "..displayRarity.." "..pet.Name.."!",
+                                title = EMOJI.Left_You_just_Hatched .. " **Congrats You Hatched A " .. variant .. " " .. displayRarity .. " " .. pet.Name .. "!**",
                                 color = color,
                                 fields = {
-                                    {name = "* User Info", value = "Name : Hidden", inline = false},
-                                    {name = "Pet Info", value = "Chance : "..chance.."\nExist : "..existStr.."\nOrigin : "..origin, inline = false},
-                                    {name = "Stats", value = statsStr, inline = false}
+                                    {name = "**User Info**", value = EMOJI.username .. " **Name** : Hidden", inline = false},
+                                    {name = EMOJI.left_pet_info .. " **Pet Info**", value = EMOJI.Pet_Chance .. " **Chance** : " .. chance .. "\n" .. EMOJI.Exist_ount_pet_info .. " **Exist** : " .. existStr .. "\n" .. EMOJI.pet_ORIGIN .. " **Origin** : " .. origin, inline = false},
+                                    {name = "**Stats**", value = statsStr, inline = false}
                                 },
                                 footer = {text = "Renoa The Finest has Blessed You! * "..os.date("%Y-%m-%d %H:%M:%S")}
                             }
@@ -1293,12 +1264,12 @@ WebhookTab:Section({ Title = "Odds Threshold (Private Only)" })
 
 WebhookTab:Paragraph({
     Title = "How it works",
-    Desc = "Only sends private webhook if pet is RARER than this. Format: 10B = 1/10B, 100M = 1/100M, 1T = 1/1T. Leave empty to send ALL pets. Does NOT affect: Super Legendary, XL, Infinity, Void pets (always send).",
+    Desc = "Only sends private webhook if pet is RARER than this. Format: 10B = 1/10B, 100M = 1/100M, 1T = 1/1T. Leave empty to send ALL pets. Does NOT affect: Super Legendary, Infinity pets (always send).",
 })
 
 WebhookTab:Paragraph({
     Title = "Origin Bypass",
-    Desc = "Rebirth(Cel+Inf), Bounty, Season(Cel+Inf+Void), Comp, Leaderboard — always send regardless of threshold.",
+    Desc = "ONLY Infinity bypasses threshold now (regardless of origin). XL Shiny Mythic Secret is the only exception.",
 })
 
 WebhookTab:Input({
@@ -1355,7 +1326,7 @@ WebhookTab:Section({ Title = "Status" })
 
 WebhookTab:Paragraph({
     Title = "Active",
-    Desc = "Tracking: Secret, Celestial, Infinity, Void, Super Legendary, XL\nAlerts: 4x Egg, Rare Inventory Eggs (VOID EGG??, Shadow Realm Egg), Inventory Full\nBounty: Sends today's bounty on join + whenever it changes (checks every 60s)\nOnline ping: Every 30 minutes\nStuck detection: Every 2 min, rejoin after 6 min\nFragments + Stats + Buff Times\nOdds Threshold: Private only, XL & Super exempt\nInfinity/Void: ALWAYS notify\nPet images: demand.gg\nEnchant images: bgsi.io",
+    Desc = "Tracking: Secret, Celestial, Infinity, Void, Super Legendary, XL\nAlerts: 4x Egg, Rare Inventory Eggs (VOID EGG??, Shadow Realm Egg), Inventory Full\nBounty: Sends today's bounty on join + whenever it changes (checks every 60s)\nOnline ping: Every 30 minutes\nStuck detection: Every 2 min, rejoin after 6 min\nFragments + Stats + Buff Times\nOdds Threshold: Private only, XL & Super exempt\nInfinity: ALWAYS notify\nPet images: demand.gg\nEnchant images: bgsi.io",
 })
 
 WebhookTab:Paragraph({
