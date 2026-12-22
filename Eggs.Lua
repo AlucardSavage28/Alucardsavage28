@@ -824,13 +824,23 @@ task.spawn(function()
             if v then
                 if bountyThread then task.cancel(bountyThread) end
                 bountyThread = task.spawn(function()
+                    local questIdleTimer = 0
                     while bountyEnabled do
-                        -- CHECK: If a quest is active, wait and don't fight for teleport
-                        if getgenv().questActive or getgenv().guildQuestActive then
-                            task.wait(1)
+                        local questActive = getgenv().questActive or getgenv().guildQuestActive
+                        
+                        if questActive then
+                            questIdleTimer = 0
+                            task.wait(0.5)
+                            continue
+                        else
+                            questIdleTimer = questIdleTimer + 0.1
+                        end
+                        
+                        if questIdleTimer < 2 then
+                            task.wait(0.1)
                             continue
                         end
-
+                        
                         local matchesFilter = (bountyRarityFilter == "Current") or (currentBountyRarity == bountyRarityFilter)
                         local specialEggActive = false
                         if multiEggEnabled and findMultiEgg() then specialEggActive = true end
@@ -1061,13 +1071,23 @@ task.spawn(function()
 
     if bountyEnabled then
         bountyThread = task.spawn(function()
+            local questIdleTimer = 0
             while bountyEnabled do
-                -- CHECK: If a quest is active, wait and don't fight for teleport
-                if getgenv().questActive or getgenv().guildQuestActive then
-                    task.wait(1)
+                local questActive = getgenv().questActive or getgenv().guildQuestActive
+                
+                if questActive then
+                    questIdleTimer = 0
+                    task.wait(0.5)
+                    continue
+                else
+                    questIdleTimer = questIdleTimer + 0.1
+                end
+                
+                if questIdleTimer < 2 then
+                    task.wait(0.1)
                     continue
                 end
-
+                
                 local matchesFilter = (bountyRarityFilter == "Current") or (currentBountyRarity == bountyRarityFilter)
                 local specialEggActive = false
                 if multiEggEnabled and findMultiEgg() then specialEggActive = true end
