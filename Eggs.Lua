@@ -158,6 +158,23 @@ local function scanAndDiscoverEggs()
 end
 
 -- ======================================
+-- CACHES
+-- ======================================
+local eggPosCache = {}
+
+local riftCache = {}
+local riftCacheTime = 0
+local RIFT_CACHE_TTL = 3
+
+local multiEggCache = nil
+local multiEggTime = 0
+local MULTI_EGG_TTL = 5
+
+local adminShadowCache = nil
+local adminShadowTime = 0
+local ADMIN_SHADOW_TTL = 5
+
+-- ======================================
 -- VARIABLES
 -- ======================================
 local HATCH_AMOUNT = eggSettings.hatchAmount or 12
@@ -294,37 +311,76 @@ local function teleportToBestRift(eggName)
     return 0
 end
 
+-- ======================================
+-- CACHED teleportToEgg
+-- ======================================
 local function teleportToEgg(eggName)
-    local pos = EGG_LOCATIONS[eggName] or discoveredEggs[eggName]
+    local pos = EGG_LOCATIONS[eggName] or discoveredEggs[eggName] or eggPosCache[eggName]
+    
     if not pos then
-        for _, obj in ipairs(workspace:GetDescendants()) do
-            if obj.Name == eggName and obj:IsA("Model") then
-                pos = obj:GetPivot().Position
-                discoveredEggs[eggName] = pos
-                break
+        -- Scan Rendered.Generic once
+        local rendered = workspace:FindFirstChild("Rendered")
+        if rendered then
+            local generic = rendered:FindFirstChild("Generic")
+            if generic then
+                for _, obj in ipairs(generic:GetChildren()) do
+                    if obj:IsA("Model") and obj.Name == eggName then
+                        local ok, pivot = pcall(function() return obj:GetPivot() end)
+                        if ok then
+                            pos = pivot.Position
+                            eggPosCache[eggName] = pos
+                            break
+                        end
+                    end
+                end
+            end
+        end
+        -- Fallback — full scan once
+        if not pos then
+            for _, obj in ipairs(workspace:GetDescendants()) do
+                if obj.Name == eggName and obj:IsA("Model") then
+                    local ok, pivot = pcall(function() return obj:GetPivot() end)
+                    if ok then
+                        pos = pivot.Position
+                        eggPosCache[eggName] = pos
+                        break
+                    end
+                end
             end
         end
     end
+    
     if pos then
         local dist = getDistance(pos)
         if dist > 10 then
             local root = getRoot()
-            if root then root.CFrame = CFrame.new(pos + Vector3.new(0, 5, 0)) end
+            if root then
+                root.CFrame = CFrame.new(pos + Vector3.new(0, 5, 0))
+            end
         end
         return true
     end
     return false
 end
 
+-- ======================================
+-- CACHED isRiftExists
+-- ======================================
 local function isRiftExists(riftName)
-    local riftFolder = workspace:FindFirstChild("Rendered")
-    if riftFolder then
-        riftFolder = riftFolder:FindFirstChild("Rifts")
-        if riftFolder and riftFolder:FindFirstChild(riftName) then
-            return true
+    if tick() - riftCacheTime > RIFT_CACHE_TTL then
+        riftCache = {}
+        riftCacheTime = tick()
+        local rendered = workspace:FindFirstChild("Rendered")
+        if rendered then
+            local rifts = rendered:FindFirstChild("Rifts")
+            if rifts then
+                for _, r in ipairs(rifts:GetChildren()) do
+                    riftCache[r.Name] = true
+                end
+            end
         end
     end
-    return false
+    return riftCache[riftName] == true
 end
 
 local function getRiftPositionByName(riftName)
@@ -435,31 +491,50 @@ local function toggleAutoHatchR()
     VirtualInputManager:SendKeyEvent(false, Enum.KeyCode.R, false, game)
 end
 
+-- ======================================
+-- CACHED findMultiEgg
+-- ======================================
 local function findMultiEgg()
-    for _, obj in ipairs(workspace:GetDescendants()) do
-        if obj:IsA("Model") then
-            local name = obj.Name:lower()
-            if name:find("^4x") or name:find("^5x") or name:find("4x luck") or name:find("5x luck") then
-                return obj
-            end
-        end
-    end
-    return nil
-end
-
-local function findAdminShadowEgg()
-    local rendered = workspace:FindFirstChild("Rendered")
-    if rendered then
-        local generic = rendered:FindFirstChild("Generic")
-        if generic then
-            for _, obj in ipairs(generic:GetChildren()) do
-                if obj:IsA("Model") and obj.Name == "Admin Shadow Egg" then
-                    return obj
+    if tick() - multiEggTime > MULTI_EGG_TTL then
+        multiEggCache = nil
+        multiEggTime = tick()
+        local rendered = workspace:FindFirstChild("Rendered")
+        if rendered then
+            for _, obj in ipairs(rendered:GetDescendants()) do
+                if obj:IsA("Model") then
+                    local n = obj.Name:lower()
+                    if n:find("^4x") or n:find("^5x") or n:find("4x luck") or n:find("5x luck") then
+                        multiEggCache = obj
+                        break
+                    end
                 end
             end
         end
     end
-    return nil
+    return multiEggCache
+end
+
+-- ======================================
+-- CACHED findAdminShadowEgg
+-- ======================================
+local function findAdminShadowEgg()
+    if tick() - adminShadowTime > ADMIN_SHADOW_TTL then
+        adminShadowCache = nil
+        adminShadowTime = tick()
+        local rendered = workspace:FindFirstChild("Rendered")
+        if rendered then
+            local generic = rendered:FindFirstChild("Generic")
+            if generic then
+                for _, obj in ipairs(generic:GetChildren()) do
+                    if obj:IsA("Model") and obj.Name == "Admin Shadow Egg" then
+                        adminShadowCache = obj
+                        break
+                    end
+                end
+            end
+        end
+    end
+    return adminShadowCache
 end
 
 -- ======================================
@@ -467,7 +542,7 @@ end
 -- ======================================
 task.spawn(function()
     while true do
-        task.wait(3)
+        task.wait(5)
         pcall(function() updateBountyInfo() end)
     end
 end)
@@ -670,7 +745,7 @@ task.spawn(function()
     })
 
     EggsTab:Toggle({
-        Title = "Auto Hatch",
+        Title = "Auto Hatch (Fast)",
         Value = autoHatchEnabled,
         Callback = function(v)
             autoHatchEnabled = v
@@ -679,7 +754,6 @@ task.spawn(function()
             if v then
                 if autoHatchThread then task.cancel(autoHatchThread) end
                 autoHatchThread = task.spawn(function()
-                    local questIdleTimer = 0
                     while autoHatchEnabled do
                         local specialEggActive = false
                         if multiEggEnabled and findMultiEgg() then specialEggActive = true end
@@ -689,37 +763,16 @@ task.spawn(function()
                         local bountyOverride = bountyEnabled and currentBountyEgg ~= "None" and (
                             bountyRarityFilter == "Current" or currentBountyRarity == bountyRarityFilter
                         )
-                        local questActive = getgenv().questActive
+                        local questActive = getgenv().questActive or getgenv().guildQuestActive
                         
                         if questActive or specialEggActive or bountyOverride then
-                            questIdleTimer = 0
-                        else
-                            questIdleTimer = questIdleTimer + 0.1
-                        end
-                        
-                        while (specialEggActive or bountyOverride or questActive or questIdleTimer < 2) and autoHatchEnabled do
-                            task.wait(0.1)
-                            
-                            specialEggActive = false
-                            if multiEggEnabled and findMultiEgg() then specialEggActive = true end
-                            if adminShadowEnabled and findAdminShadowEgg() then specialEggActive = true end
-                            if doodleEnabled and isRiftExists("doodle-rift") then specialEggActive = true end
-                            
-                            bountyOverride = bountyEnabled and currentBountyEgg ~= "None" and (
-                                bountyRarityFilter == "Current" or currentBountyRarity == bountyRarityFilter
-                            )
-                            questActive = getgenv().questActive
-                            
-                            if questActive or specialEggActive or bountyOverride then
-                                questIdleTimer = 0
-                            else
-                                questIdleTimer = questIdleTimer + 0.1
-                            end
+                            task.wait(0.5)
+                            continue
                         end
                         
                         teleportToEgg(selectedEgg)
                         pcall(function() Remote:FireServer("HatchEgg", selectedEgg, HATCH_AMOUNT) end)
-                        task.wait(0.03) -- FASTER
+                        task.wait(0.01) -- FAST
                     end
                 end)
             elseif autoHatchThread then
@@ -850,7 +903,7 @@ task.spawn(function()
                         if matchesFilter and currentBountyEgg ~= "None" and not specialEggActive then
                             teleportToEgg(currentBountyEgg)
                             pcall(function() Remote:FireServer("HatchEgg", currentBountyEgg, HATCH_AMOUNT) end)
-                            task.wait(0.03) -- FASTER
+                            task.wait(0.01) -- FASTER
                         else
                             task.wait(0.5)
                         end
@@ -913,7 +966,7 @@ task.spawn(function()
                     while xlBountyRunning do
                         teleportToEgg(selectedXLEgg)
                         pcall(function() Remote:FireServer("HatchEgg", selectedXLEgg, HATCH_AMOUNT) end)
-                        task.wait(0.03) -- FASTER
+                        task.wait(0.01) -- FASTER
                     end
                 end)
             elseif xlBountyThread then
@@ -1005,7 +1058,6 @@ task.spawn(function()
 
     if autoHatchEnabled then
         autoHatchThread = task.spawn(function()
-            local questIdleTimer = 0
             while autoHatchEnabled do
                 local specialEggActive = false
                 if multiEggEnabled and findMultiEgg() then specialEggActive = true end
@@ -1015,37 +1067,16 @@ task.spawn(function()
                 local bountyOverride = bountyEnabled and currentBountyEgg ~= "None" and (
                     bountyRarityFilter == "Current" or currentBountyRarity == bountyRarityFilter
                 )
-                local questActive = getgenv().questActive
+                local questActive = getgenv().questActive or getgenv().guildQuestActive
                 
                 if questActive or specialEggActive or bountyOverride then
-                    questIdleTimer = 0
-                else
-                    questIdleTimer = questIdleTimer + 0.1
-                end
-                
-                while (specialEggActive or bountyOverride or questActive or questIdleTimer < 2) and autoHatchEnabled do
-                    task.wait(0.1)
-                    
-                    specialEggActive = false
-                    if multiEggEnabled and findMultiEgg() then specialEggActive = true end
-                    if adminShadowEnabled and findAdminShadowEgg() then specialEggActive = true end
-                    if doodleEnabled and isRiftExists("doodle-rift") then specialEggActive = true end
-                    
-                    bountyOverride = bountyEnabled and currentBountyEgg ~= "None" and (
-                        bountyRarityFilter == "Current" or currentBountyRarity == bountyRarityFilter
-                    )
-                    questActive = getgenv().questActive
-                    
-                    if questActive or specialEggActive or bountyOverride then
-                        questIdleTimer = 0
-                    else
-                        questIdleTimer = questIdleTimer + 0.1
-                    end
+                    task.wait(0.5)
+                    continue
                 end
                 
                 teleportToEgg(selectedEgg)
                 pcall(function() Remote:FireServer("HatchEgg", selectedEgg, HATCH_AMOUNT) end)
-                task.wait(0.03) -- FASTER
+                task.wait(0.01) -- FAST
             end
         end)
     end
@@ -1097,7 +1128,7 @@ task.spawn(function()
                 if matchesFilter and currentBountyEgg ~= "None" and not specialEggActive then
                     teleportToEgg(currentBountyEgg)
                     pcall(function() Remote:FireServer("HatchEgg", currentBountyEgg, HATCH_AMOUNT) end)
-                    task.wait(0.03)
+                    task.wait(0.01)
                 else
                     task.wait(0.5)
                 end
