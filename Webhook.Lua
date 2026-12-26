@@ -1,5 +1,5 @@
 -- ================================================
--- WEBHOOK TAB (WINDUI VERSION) - FIXED STATS
+-- WEBHOOK TAB (WINDUI VERSION) - HATCHEGG HOOK
 -- ================================================
 repeat task.wait() until getgenv().Window
 local Window = getgenv().Window
@@ -73,7 +73,7 @@ local autoRejoinEnabled = settings.webhook.autoRejoin or false
 local oddsThresholdInput = settings.webhook.oddsThreshold or ""
 
 -- ======================================
--- SKIP LIST
+-- SKIP LIST — Private webhook only, public still sent
 -- ======================================
 local SKIP_PRIVATE_PETS = {
     ["Inferno Bull"] = true,
@@ -116,7 +116,7 @@ local RARE_EGGS = {
 local rareEggsSeen = {}
 
 -- ======================================
--- TRUE RARITY
+-- TRUE RARITY DETECTION
 -- ======================================
 local function getTrueRarity(info)
     if not info then return "Unknown" end
@@ -128,8 +128,7 @@ local function getTrueRarity(info)
     return "Unknown"
 end
 
-local function isTrackedRarity(info)
-    local rarity = getTrueRarity(info)
+local function isTrackedRarity(rarity)
     if not rarity then return false end
     if rarity == "Void" or rarity == "Infinity" or rarity == "Celestial" then return true end
     if rarity:find("Secret") then return true end
@@ -305,6 +304,9 @@ local Remote = require(ReplicatedStorage.Shared.Framework.Network.Remote)
 local SecretBountyUtil = require(ReplicatedStorage.Shared.Utils.Stats.SecretBountyUtil)
 local BuffsData = require(ReplicatedStorage.Shared.Data.Buffs)
 
+local RemoteContainer = ReplicatedStorage.Shared.Framework.Network.Remote
+local RemoteEvent = RemoteContainer.RemoteEvent
+
 -- ======================================
 -- FORMAT
 -- ======================================
@@ -323,7 +325,7 @@ local function formatExist(n)
 end
 
 local function getPetChance(petInfo)
-    if petInfo.Chance then
+    if petInfo and petInfo.Chance then
         local chance = tonumber(petInfo.Chance) or 0
         if chance >= 1 then return chance .. "%"
         elseif chance > 0 then
@@ -370,7 +372,7 @@ local function getImage(petName, ex)
 end
 
 -- ======================================
--- BUFF TIMES (Bubble Shrine + Dreamer)
+-- BUFF TIMES
 -- ======================================
 local function formatBuffTime(seconds)
     if seconds <= 0 then return "0m" end
@@ -401,9 +403,17 @@ local function getBuffTimesForEmbed()
 end
 
 -- ======================================
--- DEBUG STATS (FIXED — regex match + strip default emojis)
+-- DEBUG STATS (cached — big FPS fix)
 -- ======================================
+local debugStatsCache = nil
+local debugStatsLastUpdate = 0
+local DEBUG_STATS_COOLDOWN = 10
+
 local function getDebugStats()
+    if debugStatsCache and (tick() - debugStatsLastUpdate) < DEBUG_STATS_COOLDOWN then
+        return debugStatsCache
+    end
+    
     local stats = {
         TotalLuck = "N/A",
         InfinityLuck = "N/A",
@@ -419,12 +429,10 @@ local function getDebugStats()
                 local raw = obj.Text
                 local text = raw:gsub("<[^>]+>", "")
                 
-                -- Strip default unicode emojis
                 local clean = text:gsub("🍀", ""):gsub("♾️", ""):gsub("❓", ""):gsub("⚡", ""):gsub("♾", "")
                 clean = clean:gsub("^%s+", ""):gsub("%s+$", "")
                 clean = clean:gsub("Secret/Infinity Luck", "Secret Luck")
                 
-                -- Match by full pattern (requires number after label)
                 if stats.TotalLuck == "N/A" and clean:match("Lucky%s+[%+]?[%d,%.]+%%?") then
                     stats.TotalLuck = clean
                 end
@@ -440,6 +448,9 @@ local function getDebugStats()
             end
         end
     end
+    
+    debugStatsCache = stats
+    debugStatsLastUpdate = tick()
     return stats
 end
 
@@ -480,7 +491,202 @@ local function processRareEgg() if not rareEggProcessing then rareEggProcessing 
 local function processBounty() if not bountyProcessing then bountyProcessing = true task.spawn(function() sendToWebhook(bountyQueue, HATCH_WEBHOOK_URL) bountyProcessing = false end) end end
 
 -- ======================================
--- STUCK + REJOIN
+-- HATCHEGG EVENT PROCESSOR (the main hook)
+-- ======================================
+local function processHatchedPet(petEntry)
+    -- Only process NEW pets (Deleted == false)
+    if petEntry.Deleted ~= false then return end
+    
+    local pet = petEntry.Pet
+    if not pet or not pet.Name then return end
+    
+    local isSuper = pet.Super
+    local info = Pets[pet.Name]
+    local isXL = pet.XL
+    
+    -- Fallback lookup for Super pets
+    if isSuper and not info then
+        local baseName = pet.Name:gsub("^Shiny ", ""):gsub("^Mythic ", ""):gsub("^Shiny Mythic ", ""):gsub("^XL ", "")
+        info = Pets[baseName]
+    end
+    
+    -- Determine rarity
+    local rarity = isSuper and "Super Legendary" or getTrueRarity(info)
+    
+    if not isTrackedRarity(rarity) then return end
+    
+    local origin = getPetOrigin(info)
+    
+    if shouldSkipPet(origin, rarity) then return end
+    
+    local threshold = getThreshold()
+    local shouldSendPrivate = true
+    
+    if SKIP_PRIVATE_PETS[pet.Name] then
+        shouldSendPrivate = false
+    end
+    
+    local isInfinity = (rarity == "Infinity")
+    
+    if threshold and not isSuper and not isInfinity then
+        if not isOriginBypass(origin, rarity) then
+            local isXLShinyMythicSecret = isXL and pet.Shiny and pet.Mythic and rarity == "Secret"
+            if not isXLShinyMythicSecret then
+                local oneInX = getOneInX(info and info.Chance)
+                if oneInX <= threshold then
+                    shouldSendPrivate = false
+                end
+            end
+        end
+    end
+    
+    local data = LocalData:Get()
+    local debugStats = getDebugStats()
+    local statsStr = EMOJI.Total_Luck .. " " .. debugStats.TotalLuck .. "\n" .. EMOJI.Infinity_Luck .. " " .. debugStats.InfinityLuck .. "\n" .. EMOJI.Secret_Luck .. " " .. debugStats.SecretLuck .. "\n" .. EMOJI.Hatch_Speed .. " " .. debugStats.HatchSpeed
+    local buffStr = getBuffTimesForEmbed()
+    
+    if isSuper then
+        local enchantNames = {}
+        if pet.Enchants then
+            for _, enchant in pairs(pet.Enchants) do
+                if enchant.Id then table.insert(enchantNames, enchant.Id) end
+            end
+        end
+        
+        local displayEnchants = {}
+        for _, id in ipairs(enchantNames) do
+            table.insert(displayEnchants, ENCHANT_NAMES[id] or id)
+        end
+        local displayStr = #displayEnchants > 0 and table.concat(displayEnchants, ", ") or "None"
+        
+        local enchantImage = nil
+        if #enchantNames == 1 then enchantImage = getEnchantImage(enchantNames[1])
+        elseif #enchantNames == 2 then enchantImage = getComboEnchantImage(enchantNames[1], enchantNames[2]) end
+        
+        local variant = "Normal"
+        if pet.Shiny and pet.Mythic then variant = "Shiny Mythic"
+        elseif pet.Shiny then variant = "Shiny"
+        elseif pet.Mythic then variant = "Mythic" end
+        local displayName = hideUsername and "Hidden" or player.Name
+        local coins = formatNum(data and data.Coins or 0)
+        local gems = formatNum(data and data.Gems or 0)
+        
+        if shouldSendPrivate then
+            local embed = {
+                title = EMOJI.Left_You_just_Hatched .. " **Congrats You Hatched A " .. variant .. " Super Legendary " .. pet.Name .. "!**",
+                color = 0x1E90FF,
+                fields = {
+                    {name = "**User Info**", value = EMOJI.username .. " **Name** : " .. displayName .. "\n" .. EMOJI.Coins .. " **Coin** : " .. coins .. "\n" .. EMOJI.Gems .. " **Gems** : " .. gems, inline = false},
+                    {name = EMOJI.Ultra_legedanry_enchant .. " **Ultra Legendary Enchant**", value = displayStr, inline = false},
+                    {name = "**Stats**", value = statsStr, inline = false},
+                    {name = EMOJI.Buff_TIme .. " **Buff Time Left**", value = buffStr, inline = false}
+                },
+                footer = {text = "Renoa The Finest has Blessed You! * "..os.date("%Y-%m-%d %H:%M:%S")}
+            }
+            if enchantImage then embed.thumbnail = { url = enchantImage } end
+            
+            local pingMsg = "<@"..DISCORD_USER_ID..">"
+            if displayStr ~= "None" then pingMsg = "<@"..DISCORD_USER_ID..">, You Got "..displayStr.."!" end
+            
+            table.insert(hatchQueue, {
+                content = DISCORD_USER_ID ~= "" and pingMsg or nil,
+                allowed_mentions = {parse = {"users"}},
+                embeds = {embed}
+            })
+            processHatch()
+        end
+        
+        local publicEmbed = {
+            title = EMOJI.Left_You_just_Hatched .. " **Congrats You Hatched A " .. variant .. " Super Legendary " .. pet.Name .. "!**",
+            color = 0x1E90FF,
+            fields = {
+                {name = "**User Info**", value = EMOJI.username .. " **Name** : Hidden", inline = false},
+                {name = EMOJI.Ultra_legedanry_enchant .. " **Ultra Legendary Enchant**", value = displayStr, inline = false},
+                {name = "**Stats**", value = statsStr, inline = false}
+            },
+            footer = {text = "Renoa The Finest has Blessed You! * "..os.date("%Y-%m-%d %H:%M:%S")}
+        }
+        if enchantImage then publicEmbed.thumbnail = { url = enchantImage } end
+        table.insert(publicQueue, {embeds = {publicEmbed}})
+        processPublic()
+    else
+        local variant = "Normal"
+        local variantKey = "Normal"
+        if isXL and pet.Shiny and pet.Mythic then variant = "XL Shiny Mythic"; variantKey = "ShinyMythic"
+        elseif isXL and pet.Shiny then variant = "XL Shiny"; variantKey = "Shiny"
+        elseif isXL and pet.Mythic then variant = "XL Mythic"; variantKey = "Mythic"
+        elseif isXL then variant = "XL"; variantKey = "Normal"
+        elseif pet.Shiny and pet.Mythic then variant = "Shiny Mythic"; variantKey = "ShinyMythic"
+        elseif pet.Shiny then variant = "Shiny"; variantKey = "Shiny"
+        elseif pet.Mythic then variant = "Mythic"; variantKey = "Mythic" end
+        
+        local color = getColorForPet(rarity, variantKey, isXL, origin)
+        local img = getImage(pet.Name, {Shiny=pet.Shiny, Mythic=pet.Mythic, XL=pet.XL})
+        local displayName = hideUsername and "Hidden" or player.Name
+        local coins = formatNum(data and data.Coins or 0)
+        local gems = formatNum(data and data.Gems or 0)
+        local opened = formatNum(data and data.EggsOpened and data.EggsOpened["Common Egg"] or 0)
+        local chance = info and getPetChance(info) or "Unknown"
+        local existStr = getExists(pet.Name, variant ~= "Normal" and getVariantText(variantKey) or nil)
+        local displayRarity = isXL and ("XL " .. rarity) or rarity
+        
+        if shouldSendPrivate then
+            local embed = {
+                title = EMOJI.Left_You_just_Hatched .. " **Congrats You Hatched A " .. variant .. " " .. displayRarity .. " " .. pet.Name .. "!**",
+                color = color,
+                fields = {
+                    {name = "**User Info**", value = EMOJI.username .. " **Name** : " .. displayName .. "\n" .. EMOJI.Coins .. " **Coin** : " .. coins .. "\n" .. EMOJI.Gems .. " **Gems** : " .. gems .. "\n" .. EMOJI.Egg_Hatched .. " **Egg Hatched** : " .. opened, inline = false},
+                    {name = EMOJI.left_pet_info .. " **Pet Info**", value = EMOJI.Pet_Chance .. " **Chance** : " .. chance .. "\n" .. EMOJI.Exist_ount_pet_info .. " **Exist** : " .. existStr .. "\n" .. EMOJI.pet_ORIGIN .. " **Origin** : " .. origin, inline = false},
+                    {name = "**Stats**", value = statsStr, inline = false},
+                    {name = EMOJI.Buff_TIme .. " **Buff Time Left**", value = buffStr, inline = false}
+                },
+                footer = {text = "Renoa The Finest has Blessed You! * "..os.date("%Y-%m-%d %H:%M:%S")}
+            }
+            if img then embed.thumbnail = {url = img} end
+            
+            local pingContent = nil
+            if DISCORD_USER_ID ~= "" then pingContent = "<@"..DISCORD_USER_ID..">" end
+            
+            table.insert(hatchQueue, {
+                content = pingContent,
+                allowed_mentions = {parse = {"users"}},
+                embeds = {embed}
+            })
+            processHatch()
+        end
+        
+        local publicEmbed = {
+            title = EMOJI.Left_You_just_Hatched .. " **Congrats You Hatched A " .. variant .. " " .. displayRarity .. " " .. pet.Name .. "!**",
+            color = color,
+            fields = {
+                {name = "**User Info**", value = EMOJI.username .. " **Name** : Hidden", inline = false},
+                {name = EMOJI.left_pet_info .. " **Pet Info**", value = EMOJI.Pet_Chance .. " **Chance** : " .. chance .. "\n" .. EMOJI.Exist_ount_pet_info .. " **Exist** : " .. existStr .. "\n" .. EMOJI.pet_ORIGIN .. " **Origin** : " .. origin, inline = false},
+                {name = "**Stats**", value = statsStr, inline = false}
+            },
+            footer = {text = "Renoa The Finest has Blessed You! * "..os.date("%Y-%m-%d %H:%M:%S")}
+        }
+        if img then publicEmbed.thumbnail = {url = img} end
+        table.insert(publicQueue, {embeds = {publicEmbed}})
+        processPublic()
+    end
+end
+
+-- Hook the HatchEgg RemoteEvent — THE replacement for inventory scan
+RemoteEvent.OnClientEvent:Connect(function(action, ...)
+    if action ~= "HatchEgg" then return end
+    
+    local data = ...
+    if type(data) ~= "table" or not data.Pets then return end
+    
+    for _, petEntry in ipairs(data.Pets) do
+        pcall(function()
+            processHatchedPet(petEntry)
+        end)
+    end
+end)
+
+-- ======================================
+-- STUCK DETECTION + REJOIN
 -- ======================================
 local lastHatchesForStuck = 0
 local zeroHatchCount = 0
@@ -654,7 +860,7 @@ local wasFullNotified = false
 
 task.spawn(function()
     while true do
-        task.wait(3)
+        task.wait(5)
         local pg = player:FindFirstChild("PlayerGui")
         local sg = pg and pg:FindFirstChild("ScreenGui")
         local prompt = sg and sg:FindFirstChild("Prompt")
@@ -716,7 +922,7 @@ task.spawn(function()
     end
     
     while true do
-        task.wait(5)
+        task.wait(10)
         local data = LocalData:Get()
         if data and data.Powerups then
             for eggName, eggInfo in pairs(RARE_EGGS) do
@@ -895,225 +1101,26 @@ task.spawn(function()
 end)
 
 -- ======================================
--- FULL INVENTORY SCANNER
--- ======================================
-local knownPets = {}
-
-local initData = LocalData:Get()
-if initData and initData.Pets then
-    for _, pet in pairs(initData.Pets) do
-        if pet.Super then knownPets[pet.Id] = true
-        else
-            local info = Pets[pet.Name]
-            if info and isTrackedRarity(info) then
-                knownPets[pet.Id] = true
-            end
-        end
-    end
-end
-
-task.spawn(function()
-    while true do
-        task.wait(5)
-        local data = LocalData:Get()
-        if data and data.Pets then
-            for _, pet in pairs(data.Pets) do
-                if not knownPets[pet.Id] then
-                    local isSuper = pet.Super
-                    local info = Pets[pet.Name]
-                    local isXL = pet.XL
-                    
-                    if isSuper and not info then
-                        local baseName = pet.Name:gsub("^Shiny ", ""):gsub("^Mythic ", ""):gsub("^Shiny Mythic ", ""):gsub("^XL ", "")
-                        info = Pets[baseName]
-                    end
-                    
-                    local shouldTrack = false
-                    if isSuper then shouldTrack = true
-                    elseif info and isTrackedRarity(info) then
-                        shouldTrack = true
-                    end
-                    
-                    if shouldTrack then
-                        local rarity = isSuper and "Super Legendary" or getTrueRarity(info)
-                        knownPets[pet.Id] = true
-                        
-                        local origin = getPetOrigin(info)
-                        
-                        if shouldSkipPet(origin, rarity) then continue end
-                        
-                        local threshold = getThreshold()
-                        local shouldSendPrivate = true
-
-                        if SKIP_PRIVATE_PETS[pet.Name] then shouldSendPrivate = false end
-
-                        local isInfinity = (rarity == "Infinity")
-
-                        if threshold and not isSuper and not isInfinity then
-                            if not isOriginBypass(origin, rarity) then
-                                local isXLShinyMythicSecret = isXL and pet.Shiny and pet.Mythic and rarity == "Secret"
-                                if not isXLShinyMythicSecret then
-                                    local oneInX = getOneInX(info and info.Chance)
-                                    if oneInX <= threshold then shouldSendPrivate = false end
-                                end
-                            end
-                        end
-                        
-                        local debugStats = getDebugStats()
-                        local statsStr = EMOJI.Total_Luck .. " " .. debugStats.TotalLuck .. "\n" .. EMOJI.Infinity_Luck .. " " .. debugStats.InfinityLuck .. "\n" .. EMOJI.Secret_Luck .. " " .. debugStats.SecretLuck .. "\n" .. EMOJI.Hatch_Speed .. " " .. debugStats.HatchSpeed
-                        local buffStr = getBuffTimesForEmbed()
-                        
-                        if isSuper then
-                            local enchantNames = {}
-                            if pet.Enchants then
-                                for _, enchant in pairs(pet.Enchants) do
-                                    if enchant.Id then table.insert(enchantNames, enchant.Id) end
-                                end
-                            end
-
-                            local displayEnchants = {}
-                            for _, id in ipairs(enchantNames) do
-                                table.insert(displayEnchants, ENCHANT_NAMES[id] or id)
-                            end
-                            local displayStr = #displayEnchants > 0 and table.concat(displayEnchants, ", ") or "None"
-
-                            local enchantImage = nil
-                            if #enchantNames == 1 then enchantImage = getEnchantImage(enchantNames[1])
-                            elseif #enchantNames == 2 then enchantImage = getComboEnchantImage(enchantNames[1], enchantNames[2]) end
-
-                            local variant = "Normal"
-                            if pet.Shiny and pet.Mythic then variant = "Shiny Mythic"
-                            elseif pet.Shiny then variant = "Shiny"
-                            elseif pet.Mythic then variant = "Mythic" end
-                            local displayName = hideUsername and "Hidden" or player.Name
-                            local coins = formatNum(data.Coins or 0)
-                            local gems = formatNum(data.Gems or 0)
-                            
-                            if shouldSendPrivate then
-                                local embed = {
-                                    title = EMOJI.Left_You_just_Hatched .. " **Congrats You Hatched A " .. variant .. " Super Legendary " .. pet.Name .. "!**",
-                                    color = 0x1E90FF,
-                                    fields = {
-                                        {name = "**User Info**", value = EMOJI.username .. " **Name** : " .. displayName .. "\n" .. EMOJI.Coins .. " **Coin** : " .. coins .. "\n" .. EMOJI.Gems .. " **Gems** : " .. gems, inline = false},
-                                        {name = EMOJI.Ultra_legedanry_enchant .. " **Ultra Legendary Enchant**", value = displayStr, inline = false},
-                                        {name = "**Stats**", value = statsStr, inline = false},
-                                        {name = EMOJI.Buff_TIme .. " **Buff Time Left**", value = buffStr, inline = false}
-                                    },
-                                    footer = {text = "Renoa The Finest has Blessed You! * "..os.date("%Y-%m-%d %H:%M:%S")}
-                                }
-                                if enchantImage then embed.thumbnail = { url = enchantImage } end
-                                
-                                local pingMsg = "<@"..DISCORD_USER_ID..">"
-                                if displayStr ~= "None" then pingMsg = "<@"..DISCORD_USER_ID..">, You Got "..displayStr.."!" end
-                                
-                                table.insert(hatchQueue, {
-                                    content = DISCORD_USER_ID ~= "" and pingMsg or nil,
-                                    allowed_mentions = {parse = {"users"}},
-                                    embeds = {embed}
-                                })
-                                processHatch()
-                            end
-                            
-                            local publicEmbed = {
-                                title = EMOJI.Left_You_just_Hatched .. " **Congrats You Hatched A " .. variant .. " Super Legendary " .. pet.Name .. "!**",
-                                color = 0x1E90FF,
-                                fields = {
-                                    {name = "**User Info**", value = EMOJI.username .. " **Name** : Hidden", inline = false},
-                                    {name = EMOJI.Ultra_legedanry_enchant .. " **Ultra Legendary Enchant**", value = displayStr, inline = false},
-                                    {name = "**Stats**", value = statsStr, inline = false}
-                                },
-                                footer = {text = "Renoa The Finest has Blessed You! * "..os.date("%Y-%m-%d %H:%M:%S")}
-                            }
-                            if enchantImage then publicEmbed.thumbnail = { url = enchantImage } end
-                            table.insert(publicQueue, {embeds = {publicEmbed}})
-                            processPublic()
-                        else
-                            local variant = "Normal"
-                            local variantKey = "Normal"
-                            if isXL and pet.Shiny and pet.Mythic then variant = "XL Shiny Mythic"; variantKey = "ShinyMythic"
-                            elseif isXL and pet.Shiny then variant = "XL Shiny"; variantKey = "Shiny"
-                            elseif isXL and pet.Mythic then variant = "XL Mythic"; variantKey = "Mythic"
-                            elseif isXL then variant = "XL"; variantKey = "Normal"
-                            elseif pet.Shiny and pet.Mythic then variant = "Shiny Mythic"; variantKey = "ShinyMythic"
-                            elseif pet.Shiny then variant = "Shiny"; variantKey = "Shiny"
-                            elseif pet.Mythic then variant = "Mythic"; variantKey = "Mythic" end
-                            
-                            local color = getColorForPet(rarity, variantKey, isXL, origin)
-                            local img = getImage(pet.Name, {Shiny=pet.Shiny, Mythic=pet.Mythic, XL=pet.XL})
-                            local displayName = hideUsername and "Hidden" or player.Name
-                            local coins = formatNum(data.Coins or 0)
-                            local gems = formatNum(data.Gems or 0)
-                            local opened = formatNum(data.EggsOpened and data.EggsOpened["Common Egg"] or 0)
-                            local chance = info and getPetChance(info) or "Unknown"
-                            local existStr = getExists(pet.Name, variant ~= "Normal" and getVariantText(variantKey) or nil)
-                            local displayRarity = isXL and ("XL " .. rarity) or rarity
-                            
-                            if shouldSendPrivate then
-                                local embed = {
-                                    title = EMOJI.Left_You_just_Hatched .. " **Congrats You Hatched A " .. variant .. " " .. displayRarity .. " " .. pet.Name .. "!**",
-                                    color = color,
-                                    fields = {
-                                        {name = "**User Info**", value = EMOJI.username .. " **Name** : " .. displayName .. "\n" .. EMOJI.Coins .. " **Coin** : " .. coins .. "\n" .. EMOJI.Gems .. " **Gems** : " .. gems .. "\n" .. EMOJI.Egg_Hatched .. " **Egg Hatched** : " .. opened, inline = false},
-                                        {name = EMOJI.left_pet_info .. " **Pet Info**", value = EMOJI.Pet_Chance .. " **Chance** : " .. chance .. "\n" .. EMOJI.Exist_ount_pet_info .. " **Exist** : " .. existStr .. "\n" .. EMOJI.pet_ORIGIN .. " **Origin** : " .. origin, inline = false},
-                                        {name = "**Stats**", value = statsStr, inline = false},
-                                        {name = EMOJI.Buff_TIme .. " **Buff Time Left**", value = buffStr, inline = false}
-                                    },
-                                    footer = {text = "Renoa The Finest has Blessed You! * "..os.date("%Y-%m-%d %H:%M:%S")}
-                                }
-                                if img then embed.thumbnail = {url = img} end
-                                
-                                local pingContent = nil
-                                if DISCORD_USER_ID ~= "" then pingContent = "<@"..DISCORD_USER_ID..">" end
-                                
-                                table.insert(hatchQueue, {
-                                    content = pingContent,
-                                    allowed_mentions = {parse = {"users"}},
-                                    embeds = {embed}
-                                })
-                                processHatch()
-                            end
-                            
-                            local publicEmbed = {
-                                title = EMOJI.Left_You_just_Hatched .. " **Congrats You Hatched A " .. variant .. " " .. displayRarity .. " " .. pet.Name .. "!**",
-                                color = color,
-                                fields = {
-                                    {name = "**User Info**", value = EMOJI.username .. " **Name** : Hidden", inline = false},
-                                    {name = EMOJI.left_pet_info .. " **Pet Info**", value = EMOJI.Pet_Chance .. " **Chance** : " .. chance .. "\n" .. EMOJI.Exist_ount_pet_info .. " **Exist** : " .. existStr .. "\n" .. EMOJI.pet_ORIGIN .. " **Origin** : " .. origin, inline = false},
-                                    {name = "**Stats**", value = statsStr, inline = false}
-                                },
-                                footer = {text = "Renoa The Finest has Blessed You! * "..os.date("%Y-%m-%d %H:%M:%S")}
-                            }
-                            if img then publicEmbed.thumbnail = {url = img} end
-                            table.insert(publicQueue, {embeds = {publicEmbed}})
-                            processPublic()
-                        end
-                    end
-                end
-            end
-        end
-    end
-end)
-
--- ======================================
 -- 4X EGG SCANNER
 -- ======================================
 local was4xPlushieActive = false
 
 task.spawn(function()
     while true do
-        task.wait(10)
+        task.wait(15)
         if not rareEggNotify then continue end
         
         local fourXFound = false
         local rendered = workspace:FindFirstChild("Rendered")
         if rendered then
-            for _, obj in ipairs(rendered:GetDescendants()) do
-                if obj.Name == "4x Luck Plushie Egg" and obj:IsA("Model") then fourXFound = true; break end
-            end
-        end
-        if not fourXFound then
-            for _, obj in ipairs(workspace:GetDescendants()) do
-                if obj.Name == "4x Luck Plushie Egg" and obj:IsA("Model") then fourXFound = true; break end
+            local generic = rendered:FindFirstChild("Generic")
+            if generic then
+                for _, obj in ipairs(generic:GetChildren()) do
+                    if obj:IsA("Model") and obj.Name == "4x Luck Plushie Egg" then
+                        fourXFound = true
+                        break
+                    end
+                end
             end
         end
         
@@ -1122,7 +1129,9 @@ task.spawn(function()
             if HATCH_WEBHOOK_URL ~= "" then
                 pcall(function() request({Url = HATCH_WEBHOOK_URL, Method = "POST", Headers = {["Content-Type"] = "application/json"}, Body = HttpService:JSONEncode({content = (DISCORD_USER_ID ~= "" and "<@"..DISCORD_USER_ID.."> " or "") .. "4x Egg Has Spawned!", allowed_mentions = {parse = {"users"}}, embeds = {{title = "4x Egg Spawned!", description = "Go hatch it now!", color = 0xFF4500, footer = {text = "Good Luck Hatching! | Renoa Hub"}}}})}) end)
             end
-        elseif not fourXFound then was4xPlushieActive = false end
+        elseif not fourXFound then
+            was4xPlushieActive = false
+        end
     end
 end)
 
@@ -1245,7 +1254,7 @@ WebhookTab:Section({ Title = "Status" })
 
 WebhookTab:Paragraph({
     Title = "Active",
-    Desc = "Tracking: Secret, Celestial, Infinity, Void, Super Legendary, XL\nAlerts: 4x Egg, Rare Inventory Eggs (VOID EGG??, Shadow Realm Egg), Inventory Full\nBounty: Sends today's bounty on join + whenever it changes (checks every 60s)\nOnline ping: Every 30 minutes\nStuck detection: Every 2 min, rejoin after 6 min\nFragments + Stats + Buff Times\nOdds Threshold: Private only, XL & Super exempt\nInfinity: ALWAYS notify\nPet images: demand.gg\nEnchant images: bgsi.io",
+    Desc = "LIVE DETECTION via HatchEgg RemoteEvent (no inventory scan)\nTracking: Secret, Celestial, Infinity, Void, Super Legendary, XL\nAlerts: 4x Egg, Rare Inventory Eggs, Inventory Full\nBounty: Sends today's bounty on join + changes (checks every 60s)\nOnline ping: Every 30 minutes\nStuck detection: Every 2 min, rejoin after 6 min\nFragments + Stats + Buff Times\nOdds Threshold: Private only, Super & Infinity exempt\nXL Shiny Mythic Secret exception\nPet images: demand.gg",
 })
 
 WebhookTab:Paragraph({
