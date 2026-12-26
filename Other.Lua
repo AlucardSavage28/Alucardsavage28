@@ -1,5 +1,5 @@
 -- ================================================
--- MISC / OTHER TAB (WINDUI VERSION)
+-- MISC / OTHER TAB (WINDUI VERSION) - HOOK REWRITE
 -- ================================================
 repeat task.wait() until getgenv().Window
 local Window = getgenv().Window
@@ -18,7 +18,7 @@ local Pets = require(ReplicatedStorage.Shared.Data.Pets)
 local LocalData = require(ReplicatedStorage.Client.Framework.Services.LocalData)
 
 -- ======================================
--- STATS TRACKER
+-- STATS TRACKER (REWRITTEN — HatchEgg hook)
 -- ======================================
 local statsEnabled = false
 local screenGui = nil
@@ -32,14 +32,211 @@ local startTime = 0
 local startHatches = 0
 local currentHatches = 0
 
+-- Best hatch tracking (from HatchEgg hook)
 local TRACKED_RARITIES = {"Secret", "Celestial", "Infinity", "Void"}
-local seenPetIds = {}
-local bestHatchReady = false
-local bestHatchName = "None"
-local bestHatchChance = math.huge
-local bestHatchVariant = "Normal"
+local sessionHatches = {}  -- array of {name, variant, chance, rarity, count}
+local bestHatch = nil
 local bestHatchDisplay = "Best Hatch: None\nOdds: N/A"
 
+local hookConnected = false
+local hatchConnection = nil
+
+-- Helper — true rarity
+local function getTrueRarity(info)
+    if not info then return "None" end
+    if info.Void then return "Void" end
+    if info.Infinity then return "Infinity" end
+    if info.Celestial then return "Celestial" end
+    if info.Rarity then return info.Rarity end
+    return "None"
+end
+
+-- Helper — check if tracked rarity
+local function isTracked(info, isSuper)
+    if isSuper then return true end  -- Super Legendary always tracked
+    local rarity = getTrueRarity(info)
+    if rarity:find("Secret") then return true end
+    if rarity == "Celestial" or rarity == "Infinity" or rarity == "Void" then return true end
+    if rarity:find("Super Legendary") then return true end
+    return false
+end
+
+-- Helper — get chance as number
+local function getChanceNum(info, isSuper)
+    if isSuper then
+        -- Super Legendary override — Pets module gives wrong rarity/chance
+        if info and info.Chance then
+            local c = tonumber(info.Chance) or 0
+            if c > 0 then return 100 / c end
+        end
+        return math.huge
+    end
+    if not info or not info.Chance then return math.huge end
+    local c = tonumber(info.Chance) or 0
+    if c <= 0 then return math.huge end
+    return 100 / c  -- one-in-X value
+end
+
+-- Format chance for display
+local function formatChance(info, isSuper)
+    if isSuper then
+        if info and info.Chance then
+            local c = tonumber(info.Chance) or 0
+            if c > 0 then
+                local oneIn = 100 / c
+                if oneIn >= 1e9 then return "1/" .. string.format("%.1f", oneIn / 1e9) .. "B" end
+                if oneIn >= 1e6 then return "1/" .. string.format("%.1f", oneIn / 1e6) .. "M" end
+                if oneIn >= 1e3 then return "1/" .. string.format("%.1f", oneIn / 1e3) .. "K" end
+                return "1/" .. string.format("%.0f", oneIn)
+            end
+        end
+        return "Unknown"
+    end
+    if not info or not info.Chance then return "Unknown" end
+    local c = tonumber(info.Chance) or 0
+    if c >= 1 then return c .. "%" end
+    if c > 0 then
+        local oneIn = 100 / c
+        if oneIn >= 1e9 then return "1/" .. string.format("%.1f", oneIn / 1e9) .. "B" end
+        if oneIn >= 1e6 then return "1/" .. string.format("%.1f", oneIn / 1e6) .. "M" end
+        if oneIn >= 1e3 then return "1/" .. string.format("%.1f", oneIn / 1e3) .. "K" end
+        return "1/" .. string.format("%.0f", oneIn)
+    end
+    return "Unknown"
+end
+
+-- Record a hatch (called from hook)
+local function recordHatch(pet, petEntry)
+    local info = Pets[pet.Name]
+    local isSuper = pet.Super == true
+    
+    -- Super fallback lookup
+    if isSuper and not info then
+        local baseName = pet.Name:gsub("^Shiny ", ""):gsub("^Mythic ", ""):gsub("^Shiny Mythic ", ""):gsub("^XL ", "")
+        info = Pets[baseName]
+    end
+    
+    if not isTracked(info, isSuper) then return end
+    
+    local variant = "Normal"
+    if pet.Shiny and pet.Mythic then variant = "Shiny Mythic"
+    elseif pet.Shiny then variant = "Shiny"
+    elseif pet.Mythic then variant = "Mythic" end
+    
+    local rarity
+    if isSuper then
+        rarity = "Super Legendary"
+    else
+        rarity = getTrueRarity(info)
+    end
+    
+    local chanceNum = getChanceNum(info, isSuper)
+    local chanceText = formatChance(info, isSuper)
+    
+    -- Track for duplicate detection
+    local found = false
+    for _, h in ipairs(sessionHatches) do
+        if h.name == pet.Name and h.variant == variant then
+            h.count = h.count + 1
+            found = true
+            break
+        end
+    end
+    if not found then
+        table.insert(sessionHatches, {
+            name = pet.Name,
+            variant = variant,
+            rarity = rarity,
+            chanceNum = chanceNum,
+            chanceText = chanceText,
+            count = 1,
+            isSuper = isSuper,
+        })
+    end
+    
+    -- Update best hatch (rarest = highest oneInX value)
+    if not bestHatch or chanceNum > bestHatch.chanceNum then
+        bestHatch = {
+            name = pet.Name,
+            variant = variant,
+            rarity = rarity,
+            chanceNum = chanceNum,
+            chanceText = chanceText,
+            isSuper = isSuper,
+        }
+    end
+    
+    -- Refresh display
+    updateBestHatchDisplay()
+end
+
+-- Update the best hatch label text
+function updateBestHatchDisplay()
+    if not bestHatch then
+        bestHatchDisplay = "Best Hatch: None\nOdds: N/A"
+    else
+        -- Check if the best hatch has duplicates in session
+        local count = 1
+        for _, h in ipairs(sessionHatches) do
+            if h.name == bestHatch.name and h.variant == bestHatch.variant then
+                count = h.count
+                break
+            end
+        end
+        
+        if count > 1 then
+            bestHatchDisplay = string.format("Best Hatch: %d× %s %s\nOdds: %s",
+                count, bestHatch.variant, bestHatch.name, bestHatch.chanceText)
+        else
+            bestHatchDisplay = string.format("Best Hatch: %s %s\nOdds: %s",
+                bestHatch.variant, bestHatch.name, bestHatch.chanceText)
+        end
+    end
+    
+    if bestHatchLabel then
+        pcall(function() bestHatchLabel.Text = bestHatchDisplay end)
+    end
+end
+
+-- Attach hook to HatchEgg RemoteEvent
+local function attachHook()
+    if hookConnected then return end
+    
+    local RemoteContainer = ReplicatedStorage.Shared.Framework.Network.Remote
+    local RemoteEvent = RemoteContainer.RemoteEvent
+    if not RemoteEvent then return end
+    
+    hatchConnection = RemoteEvent.OnClientEvent:Connect(function(action, ...)
+        if not statsEnabled then return end
+        if action ~= "HatchEgg" then return end
+        
+        local data = ...
+        if type(data) ~= "table" or not data.Pets then return end
+        
+        for _, petEntry in ipairs(data.Pets) do
+            -- Only NEW pets (Deleted=false means pet was added to inventory)
+            if petEntry.Deleted == false then
+                local pet = petEntry.Pet
+                if pet and pet.Name then
+                    recordHatch(pet, petEntry)
+                end
+            end
+        end
+    end)
+    
+    hookConnected = true
+end
+
+-- Detach hook
+local function detachHook()
+    if hatchConnection then
+        pcall(function() hatchConnection:Disconnect() end)
+        hatchConnection = nil
+    end
+    hookConnected = false
+end
+
+-- Get hatches count from leaderstats
 local function getHatches()
     local leaderstats = player:FindFirstChild("leaderstats")
     if leaderstats then
@@ -52,51 +249,7 @@ local function getHatches()
     return 0
 end
 
-local function getChanceDisplay(chance)
-    if chance >= 1 then return chance .. "%"
-    elseif chance > 0 then
-        local oneIn = 100 / chance
-        if oneIn >= 1e9 then return "1/" .. string.format("%.0f", oneIn / 1e9) .. "B"
-        elseif oneIn >= 1e6 then return "1/" .. string.format("%.1f", oneIn / 1e6) .. "M"
-        elseif oneIn >= 1e3 then return "1/" .. string.format("%.1f", oneIn / 1e3) .. "K"
-        else return "1/" .. string.format("%.0f", oneIn) end
-    end
-    return "Unknown"
-end
-
-local function checkForBestHatch()
-    if not bestHatchReady then return end
-    local data = LocalData:Get()
-    if not data or not data.Pets then return end
-    for _, pet in pairs(data.Pets) do
-        if not seenPetIds[pet.Id] then
-            seenPetIds[pet.Id] = true
-            local info = Pets[pet.Name]
-            if info and info.Rarity and info.Chance then
-                local rarity = info.Rarity
-                local isTracked = false
-                for _, r in ipairs(TRACKED_RARITIES) do
-                    if rarity:find(r) then isTracked = true; rarity = r; break end
-                end
-                if isTracked then
-                    local chance = tonumber(info.Chance) or 0
-                    if chance > 0 and chance < bestHatchChance then
-                        bestHatchChance = chance
-                        bestHatchName = pet.Name
-                        if pet.Shiny and pet.Mythic then bestHatchVariant = "Shiny Mythic"
-                        elseif pet.Shiny then bestHatchVariant = "Shiny"
-                        elseif pet.Mythic then bestHatchVariant = "Mythic"
-                        else bestHatchVariant = "Normal" end
-                        local odds = getChanceDisplay(chance)
-                        bestHatchDisplay = "Best Hatch: " .. bestHatchVariant .. " " .. bestHatchName .. "\nOdds: " .. odds
-                        if bestHatchLabel then pcall(function() bestHatchLabel.Text = bestHatchDisplay end) end
-                    end
-                end
-            end
-        end
-    end
-end
-
+-- Stats UI update loop
 local function updateStats()
     currentHatches = getHatches()
     local elapsed = os.clock() - startTime
@@ -112,17 +265,15 @@ local function updateStats()
     if hatchedLabel then hatchedLabel.Text = "Hatched: " .. hatchedSinceStart end
     if rateLabel then rateLabel.Text = "Rate: " .. perMin .. "/min | " .. perHour .. "/hr" end
     if timeLabel then timeLabel.Text = "Time: " .. timeStr end
-    checkForBestHatch()
 end
 
+-- Create stats UI
 local function createStatsUI()
     if screenGui then return end
-    seenPetIds = {}
-    local data = LocalData:Get()
-    if data and data.Pets then
-        for petId, _ in pairs(data.Pets) do seenPetIds[petId] = true end
-    end
-    bestHatchReady = true
+    
+    sessionHatches = {}
+    bestHatch = nil
+    bestHatchDisplay = "Best Hatch: None\nOdds: N/A"
     
     screenGui = Instance.new("ScreenGui")
     screenGui.Name = "StatsTracker"
@@ -197,6 +348,7 @@ local function createStatsUI()
     bestHatchLabel.RichText = true
     bestHatchLabel.Parent = frame
     
+    -- Make draggable
     local dragging = false
     local dragStart = nil
     local startPos = nil
@@ -401,15 +553,14 @@ OtherTab:Toggle({
         if v then
             startTime = os.clock()
             startHatches = getHatches()
-            bestHatchName = "None"
-            bestHatchChance = math.huge
-            bestHatchVariant = "Normal"
+            sessionHatches = {}
+            bestHatch = nil
             bestHatchDisplay = "Best Hatch: None\nOdds: N/A"
-            seenPetIds = {}
-            bestHatchReady = false
             createStatsUI()
+            attachHook()
         else
             destroyStatsUI()
+            detachHook()
         end
     end,
 })
